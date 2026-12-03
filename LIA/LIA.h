@@ -158,10 +158,11 @@ const int AS_27 = 330;   // loop: Gotof hacia el inicio (repite mientras sea fal
 const int AS_28 = 331;   // while: guarda inicio de la condición (dirección de retorno)
 const int AS_29 = 332;   // while: Gotof tras '{' (pendiente de rellenar)
 const int AS_30 = 333;   // while: Goto al inicio + backpatching del Gotof tras '}'
+const int AS_31 = 334;   // break: Goto al final del bloque
 
 // Última acción semántica válida (auxiliar para el control de la pila sintactica)
 //(se actualiza cada que se agregue una accion semantica nueva)
-const int AS_ULTIMA = 333;
+const int AS_ULTIMA = 334;
 
 // Auxiliares de tabla de símbolos
 const int AS_DECL_INI = 321;
@@ -170,6 +171,11 @@ const int AS_TIPO     = 323;
 
 // Símbolo de fondo de pila sintáctica
 const int SIMBOLO_EOF    = 999;
+
+// Codificación de entradas especiales en pila_saltos
+const int SALTO_ERROR       = -1;   // condición inválida
+const int SALTO_MARCA_CICLO = -2;   // marca de inicio de ciclo (while, dowhile, loop)
+const int SALTO_BREAK_MAX   = -3;   // valores <= -3 son 'break' pendientes: -idx - 2
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CÓDIGOS DE CLASES DE OPERANDOS
@@ -351,6 +357,7 @@ struct AnalizadorSintactico {
     void accion_28();
     void accion_29();
     void accion_30();
+    void accion_31();
 
     void analizar(const std::string& codigo);
 };

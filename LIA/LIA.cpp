@@ -276,7 +276,7 @@ token AnalizadorLexicoIncremental::siguienteToken()
 
 // ── Tabla de producciones con Símbolos de Acción Semántica ──
 // Cada entrada es la lista de símbolos que reemplazan al no terminal.
-// Índice = número de producción (1 a 67). El índice 0 no se usa.
+// Índice = número de producción (1 a 68). El índice 0 no se usa.
 // Terminales:   usan los valores de TokenType (ej. res_class=132)
 // No terminales: usan las constantes NT_x (ej. NT_DECLARA=202)
 // Acciones:     usan las constantes AS_x (301 a 323)
@@ -366,7 +366,7 @@ const std::vector<std::vector<int>> PRODUCCIONES = {
     {143, 119, 101, AS_ID, NT_ID_P, 120, 123},
 
     // 27. EST_BREAK → break ;
-    {147, 123},
+    {147, AS_31, 123},
 
     // 28. EST_DO → do AS_24 ESTATUTOS dowhile ( EXPR ) AS_25 ;
     {141, AS_24, NT_ESTATUTOS, 146, 119, NT_EXPR, 120, AS_25, 123},
@@ -524,7 +524,7 @@ int tokenAColumna(int tipo) {
 int ntAFila(int nt) { return nt - 201; }
 
 // ── Tabla predictiva [no_terminal][token] = número de producción ──
-// -1 = error (celda vacía en el Excel)
+// -1 = error
 // Filas: 0=PROGRAM … 30=OPREL  (misma posición que NT_x - 201)
 // Columnas: 0 a 44 según tokenAColumna()
 const int TABLA[31][45] = {
@@ -678,6 +678,7 @@ std::string nombreSimbolo(int s) {
         case AS_28:          return "AS_28";
         case AS_29:          return "AS_29";
         case AS_30:          return "AS_30";
+        case AS_31:          return "AS_31";
         case AS_DECL_INI:    return "AS_DECL_INI";
         case AS_ID:          return "AS_ID";
         case AS_TIPO:        return "AS_TIPO";
@@ -1235,151 +1236,195 @@ static void liberarSiTemporal(EstadoSemantico& e, const Operando& op)
     }
 }
 
+// ── Soporte de 'break' sobre pila_saltos ──
+// break pendiente = -idx - 2  (idx >= 1  →  valor <= -3)
+static int  codificarBreak(int idxCuadruplo) { return -idxCuadruplo - 2; }
+static int  decodificarBreak(int valor)      { return -valor - 2; }
+static bool esSaltoBreak(int valor)          { return valor <= SALTO_BREAK_MAX; }
+
+// Posición del tope de pila_saltos que NO es un break (-1 si no hay)
+static int buscarTopeNoBreak(const EstadoSemantico& e)
+{
+    for (int i = static_cast<int>(e.pila_saltos.size()) - 1; i >= 0; --i)
+        if (!esSaltoBreak(e.pila_saltos[i])) return i;
+    return -1;
+}
+
+// Rellena y saca los breaks que están en el tope de la pila
+static void resolverBreaksDelTope(EstadoSemantico& e, int destino)
+{
+    while (!e.pila_saltos.empty() && esSaltoBreak(e.pila_saltos.back())) {
+        rellenarCuadruplo(e, decodificarBreak(e.pila_saltos.back()), std::to_string(destino));
+        e.pila_saltos.pop_back();
+    }
+}
+
+// Cierre común de un ciclo: breaks → destino, saca entradas propias y la marca.
+// Llamar DESPUÉS de emitir el salto final del ciclo.
+static void cerrarBloqueCiclo(EstadoSemantico& e, int numPropias)
+{
+    resolverBreaksDelTope(e, siguienteIndiceCuadruplo(e));
+    for (int i = 0; i < numPropias && !e.pila_saltos.empty(); ++i)
+        e.pila_saltos.pop_back();
+    if (!e.pila_saltos.empty() && e.pila_saltos.back() == SALTO_MARCA_CICLO)
+        e.pila_saltos.pop_back();
+}
+
+//----------------------------------------ACCIONES PARA ESTATUTO IF------------------------------------------------
 // AS_21: después de ')' del if → Gotof
-void AnalizadorSintactico::accion_21()
-{
-    if (semantica.pila_operandos.empty() || semantica.pila_tipos.empty()) {
-        marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
-                             "Error semántico interno: pilas vacías en if (AS_21)");
-        empujarSalto(semantica, -1);   // centinela para mantener balance
-        return;
+    void AnalizadorSintactico::accion_21()
+    {
+        if (semantica.pila_operandos.empty() || semantica.pila_tipos.empty()) {
+            marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
+                                "Error semántico interno: pilas vacías en if (AS_21)");
+            empujarSalto(semantica, -1);   // centinela para mantener balance
+            return;
+        }
+
+        // Pop SIEMPRE, antes de validar
+        Operando cond;
+        sacarOperando(semantica, cond);
+        int tipoCond = 0;
+        sacarTipo(semantica, tipoCond);
+
+        if (tipoCond == TIPO_ERROR) {
+            empujarSalto(semantica, -1);
+        } else if (tipoCond != TIPO_BOOL) {
+            marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
+                                "La condición del if debe ser de tipo bool, no " + nombreTipoDato(tipoCond));
+            empujarSalto(semantica, -1);
+        } else {
+            int idx = generarCuadruplo(semantica, "Gotof", cond.nombre, "--", "PENDIENTE");
+            empujarSalto(semantica, idx);
+        }
+
+        liberarSiTemporal(semantica, cond);
     }
 
-    // Pop SIEMPRE, antes de validar
-    Operando cond;
-    sacarOperando(semantica, cond);
-    int tipoCond = 0;
-    sacarTipo(semantica, tipoCond);
+    // AS_22: al entrar al else → Goto + rellenar el Gotof
+    void AnalizadorSintactico::accion_22()
+    {
+        int p = buscarTopeNoBreak(semantica);
+        if (p < 0) {
+            marcarErrorSemantico(semantica, 0, 0, "pila vacía: saltos");
+            empujarSalto(semantica, SALTO_ERROR);
+            return;
+        }
+        int pendiente = semantica.pila_saltos[p];
+        if (pendiente == SALTO_ERROR)          // condición inválida: el -1 se queda en su lugar
+            return;
 
-    if (tipoCond == TIPO_ERROR) {
-        empujarSalto(semantica, -1);
-    } else if (tipoCond != TIPO_BOOL) {
-        marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
-                             "La condición del if debe ser de tipo bool, no " + nombreTipoDato(tipoCond));
-        empujarSalto(semantica, -1);
-    } else {
-        int idx = generarCuadruplo(semantica, "Gotof", cond.nombre, "--", "PENDIENTE");
-        empujarSalto(semantica, idx);
+        int idxGoto = generarCuadruplo(semantica, "Goto", "--", "--", "PENDIENTE");
+        rellenarCuadruplo(semantica, pendiente, std::to_string(siguienteIndiceCuadruplo(semantica)));
+
+        semantica.pila_saltos[p] = idxGoto;    // reemplaza en su lugar; los breaks de arriba no se mueven
     }
 
-    liberarSiTemporal(semantica, cond);
-}
+    // AS_23: fin del if / if-else → rellenar el último pendiente
+    void AnalizadorSintactico::accion_23()
+    {
+        int p = buscarTopeNoBreak(semantica);
+        if (p < 0) {
+            marcarErrorSemantico(semantica, 0, 0, "pila vacía: saltos");
+            return;
+        }
+        int pendiente = semantica.pila_saltos[p];
+        semantica.pila_saltos.erase(semantica.pila_saltos.begin() + p);   // los breaks quedan intactos
+        if (pendiente == SALTO_ERROR)
+            return;
 
-// AS_22: al entrar al else → Goto + rellenar el Gotof
-void AnalizadorSintactico::accion_22()
-{
-    int pendiente = 0;
-    if (!sacarSalto(semantica, pendiente)) {   // ya marca "pila vacía: saltos"
-        empujarSalto(semantica, -1);
-        return;
+        rellenarCuadruplo(semantica, pendiente, std::to_string(siguienteIndiceCuadruplo(semantica)));
     }
-    if (pendiente == -1) {                     // condición inválida: no hay nada que rellenar
-        empujarSalto(semantica, -1);
-        return;
-    }
 
-    // Salto incondicional que brinca el bloque else al terminar el then
-    int idxGoto = generarCuadruplo(semantica, "Goto", "--", "--", "PENDIENTE");
-
-    // El Gotof apunta al primer cuádruplo del else (el que sigue al Goto)
-    rellenarCuadruplo(semantica, pendiente, std::to_string(siguienteIndiceCuadruplo(semantica)));
-
-    empujarSalto(semantica, idxGoto);
-}
-
-// AS_23: fin del if / if-else → rellenar el último pendiente
-void AnalizadorSintactico::accion_23()
-{
-    int pendiente = 0;
-    if (!sacarSalto(semantica, pendiente))
-        return;
-    if (pendiente == -1)
-        return;
-
-    // Gotof (sin else) o Goto (con else) apuntan al siguiente cuádruplo
-    rellenarCuadruplo(semantica, pendiente, std::to_string(siguienteIndiceCuadruplo(semantica)));
-}
-
+//----------------------------------------ACCIONES PARA ESTATUTO DO-WHILE------------------------------------------------
 // AS_24: justo después de 'do' → guardar el inicio del cuerpo
 void AnalizadorSintactico::accion_24()
 {
+    empujarSalto(semantica, SALTO_MARCA_CICLO);
     empujarSalto(semantica, siguienteIndiceCuadruplo(semantica));
 }
 
-// AS_25: después de ')' del dowhile → Gotov al inicio del cuerpo
+// AS_25: después de ')' del dowhile → Gotov al inicio + cierre (breaks)
 void AnalizadorSintactico::accion_25()
 {
-    // 1) Todos los pop primero, para no dejar basura en ninguna pila
-    int dirInicio = 0;
-    bool hayInicio = sacarSalto(semantica, dirInicio);   // ya marca "pila vacía: saltos"
+    int p = buscarTopeNoBreak(semantica);
+    bool hayInicio = (p >= 0 && semantica.pila_saltos[p] > 0);
+    int dirInicio  = hayInicio ? semantica.pila_saltos[p] : 0;
+    if (!hayInicio)
+        marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
+                             "Error semántico interno: no se encontró el inicio del dowhile (AS_25)");
 
     if (semantica.pila_operandos.empty() || semantica.pila_tipos.empty()) {
         marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
                              "Error semántico interno: pilas vacías en dowhile (AS_25)");
-        return;
+    } else {
+        Operando cond;
+        sacarOperando(semantica, cond);
+        int tipoCond = 0;
+        sacarTipo(semantica, tipoCond);
+
+        if (tipoCond == TIPO_ERROR) {
+            // error ya reportado: sin cascada
+        } else if (tipoCond != TIPO_BOOL) {
+            marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
+                                 "La condición del dowhile debe ser de tipo bool, no " +
+                                 nombreTipoDato(tipoCond));
+        } else if (hayInicio) {
+            generarCuadruplo(semantica, "Gotov", cond.nombre, "--", std::to_string(dirInicio));
+        }
+        liberarSiTemporal(semantica, cond);
     }
 
-    Operando cond;
-    sacarOperando(semantica, cond);
-    int tipoCond = 0;
-    sacarTipo(semantica, tipoCond);
-
-    // 2) Validación
-    if (tipoCond == TIPO_ERROR) {
-    } else if (tipoCond != TIPO_BOOL) {
-        marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
-                             "La condición del dowhile debe ser de tipo bool, no " +
-                             nombreTipoDato(tipoCond));
-    } else if (hayInicio) {
-        generarCuadruplo(semantica, "Gotov", cond.nombre, "--", std::to_string(dirInicio));
-    }
-
-    // 3) Reciclar el temporal de la condición en todos los caminos
-    liberarSiTemporal(semantica, cond);
+    cerrarBloqueCiclo(semantica, 1);   // breaks → siguiente cuádruplo; saca inicio y marca
 }
 
+//----------------------------------------ACCIONES PARA ESTATUTO LOOP------------------------------------------------
 // AS_26: justo después de 'loop' → guardar el inicio del cuerpo
 void AnalizadorSintactico::accion_26()
 {
+    empujarSalto(semantica, SALTO_MARCA_CICLO);
     empujarSalto(semantica, siguienteIndiceCuadruplo(semantica));
 }
 
-// AS_27: después de ')' del loop → Gotof al inicio (repite mientras la condición sea FALSA)
+// AS_27: después de ')' del loop → Gotof al inicio + cierre (breaks)
 void AnalizadorSintactico::accion_27()
 {
-    // 1) Todos los pop primero, para no dejar basura en ninguna pila
-    int dirInicio = 0;
-    bool hayInicio = sacarSalto(semantica, dirInicio);   // ya marca "pila vacía: saltos"
+    int p = buscarTopeNoBreak(semantica);
+    bool hayInicio = (p >= 0 && semantica.pila_saltos[p] > 0);
+    int dirInicio  = hayInicio ? semantica.pila_saltos[p] : 0;
+    if (!hayInicio)
+        marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
+                             "Error semántico interno: no se encontró el inicio del loop (AS_27)");
 
     if (semantica.pila_operandos.empty() || semantica.pila_tipos.empty()) {
         marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
                              "Error semántico interno: pilas vacías en loop (AS_27)");
-        return;
+    } else {
+        Operando cond;
+        sacarOperando(semantica, cond);
+        int tipoCond = 0;
+        sacarTipo(semantica, tipoCond);
+
+        if (tipoCond == TIPO_ERROR) {
+            // error ya reportado: sin cascada
+        } else if (tipoCond != TIPO_BOOL) {
+            marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
+                                 "La condición del loop debe ser de tipo bool, no " +
+                                 nombreTipoDato(tipoCond));
+        } else if (hayInicio) {
+            generarCuadruplo(semantica, "Gotof", cond.nombre, "--", std::to_string(dirInicio));
+        }
+        liberarSiTemporal(semantica, cond);
     }
 
-    Operando cond;
-    sacarOperando(semantica, cond);
-    int tipoCond = 0;
-    sacarTipo(semantica, tipoCond);
-
-    // 2) Validación
-    if (tipoCond == TIPO_ERROR) {
-        // error ya reportado antes: sin errores en cascada
-    } else if (tipoCond != TIPO_BOOL) {
-        marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
-                             "La condición del loop debe ser de tipo bool, no " +
-                             nombreTipoDato(tipoCond));
-    } else if (hayInicio) {
-        generarCuadruplo(semantica, "Gotof", cond.nombre, "--", std::to_string(dirInicio));
-    }
-
-    // 3) Reciclar el temporal de la condición en todos los caminos
-    liberarSiTemporal(semantica, cond);
+    cerrarBloqueCiclo(semantica, 1);
 }
 
+//----------------------------------------ACCIONES PARA ESTATUTO WHILE------------------------------------------------
 // AS_28: justo después de 'while' guardar el inicio de la condición
 void AnalizadorSintactico::accion_28()
 {
+    empujarSalto(semantica, SALTO_MARCA_CICLO);
     empujarSalto(semantica, siguienteIndiceCuadruplo(semantica));
 }
 
@@ -1415,24 +1460,48 @@ void AnalizadorSintactico::accion_29()
     liberarSiTemporal(semantica, cond);
 }
 
-// AS_30: despues de cerrar el while: Goto al inicio y rellenar el Gotof
+// AS_30: después de cerrar el while: Goto al inicio, rellenar Gotof y breaks
 void AnalizadorSintactico::accion_30()
 {
-    // LIFO: primero el Gotof pendiente, luego la dirección de retorno
-    int falso = 0;
-    bool hayFalso = sacarSalto(semantica, falso);
-    int retorno = 0;
-    bool hayRetorno = sacarSalto(semantica, retorno);
+    int p = buscarTopeNoBreak(semantica);          // posición del Gotof pendiente (o -1 de error)
+    if (p < 1) {
+        marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
+                             "Error semántico interno: pila_saltos inconsistente en while (AS_30)");
+        resolverBreaksDelTope(semantica, siguienteIndiceCuadruplo(semantica));
+        return;
+    }
 
-    if (!hayFalso || !hayRetorno)
-        return;                      // sacarSalto ya marcó "pila vacía: saltos"
-    if (falso == -1)
-        return;                      // condición inválida: nada que emitir ni rellenar
+    int falso   = semantica.pila_saltos[p];
+    int retorno = semantica.pila_saltos[p - 1];
 
-    generarCuadruplo(semantica, "Goto", "--", "--", std::to_string(retorno));
-    rellenarCuadruplo(semantica, falso, std::to_string(siguienteIndiceCuadruplo(semantica)));
+    if (falso != SALTO_ERROR) {                    // condición inválida: nada que emitir ni rellenar
+        generarCuadruplo(semantica, "Goto", "--", "--", std::to_string(retorno));
+        rellenarCuadruplo(semantica, falso, std::to_string(siguienteIndiceCuadruplo(semantica)));
+    }
+
+    cerrarBloqueCiclo(semantica, 2);               // breaks → mismo destino que el Gotof; saca Gotof, inicio y marca
 }
 
+//----------------------------------------ACCION PARA ESTATUTO BREAK------------------------------------------------
+// AS_31: después de 'break' → Goto pendiente, codificado en pila_saltos
+void AnalizadorSintactico::accion_31()
+{
+    bool dentroDeCiclo = false;
+    for (int v : semantica.pila_saltos) {
+        if (v == SALTO_MARCA_CICLO) { dentroDeCiclo = true; break; }
+    }
+
+    if (!dentroDeCiclo) {
+        marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
+                             "'break' fuera de un ciclo (while, dowhile o loop)");
+        return;                                    // no se emite nada: las pilas quedan balanceadas
+    }
+
+    int idx = generarCuadruplo(semantica, "Goto", "--", "--", "PENDIENTE");
+    empujarSalto(semantica, codificarBreak(idx));
+}
+
+//----------------------------------------ACCION PARA ESTATUTO INPUT------------------------------------------------
 void AnalizadorSintactico::accion_19()
 {
     if (semantica.pila_operandos.size() < 2 || semantica.pila_tipos.size() < 2) {
@@ -1467,6 +1536,7 @@ void AnalizadorSintactico::accion_19()
         regresarTemporal(semantica, std::stoi(res.nombre.substr(1)));
 }
 
+//----------------------------------------ACCION PARA ESTATUTO OUTPUT------------------------------------------------
 void AnalizadorSintactico::accion_20()
 {
     if (semantica.pila_operandos.empty() || semantica.pila_tipos.empty()) {
@@ -1488,8 +1558,8 @@ void AnalizadorSintactico::accion_20()
     if (res.clase == CLASE_TEMPORAL)
         regresarTemporal(semantica, std::stoi(res.nombre.substr(1)));
 }
-
-// Acciones de negación unaria (2, 3, 4)
+//----------------------------------------ACCIONES DE NEGACION UNARIA------------------------------------------------
+// Acciones (2, 3, 4)
 void AnalizadorSintactico::accion_02()
 {
     empujarOperador(semantica, OP_NEG);
@@ -1503,9 +1573,7 @@ void AnalizadorSintactico::accion_03()
                              "Error semántico interno: pilas inconsistentes en negación unaria (AS_03)");
         return;
     }
- 
-    // Se sacan operando, tipo y el operador NEG (siempre, haya error o no,
-    // para que las pilas queden balanceadas)
+    //se sacan los operandos y tipos de la pila para poder aplicar la negación y evitar desvalances
     int tipo = 0;
     sacarTipo(semantica, tipo);
     Operando op;
@@ -1653,6 +1721,7 @@ void AnalizadorSintactico::ejecutarAccion(int accion)
         case AS_28: accion_28(); break;
         case AS_29: accion_29(); break;
         case AS_30: accion_30(); break;
+        case AS_31: accion_31(); break;
 
         // Acciones 5 y 6: Fondo falso "("
         case AS_05:
@@ -1697,7 +1766,7 @@ void AnalizadorSintactico::ejecutarAccion(int accion)
             }
             break;
 
-        // Acciones 11 y 12: Relacionales
+        // Acciones 11 y 12: simbolos de operaciones Relacionales
         case AS_11:
             empujarOperador(semantica, static_cast<int>(ultimoConsumido.tipo));
             break;
@@ -1760,7 +1829,7 @@ void AnalizadorSintactico::ejecutarAccion(int accion)
             }
             break;
 
-        // Acciones 15 y 16: Conjunción &&
+        // Acciones 15 y 16: operacion logica AND &&
         case AS_15:
             empujarOperador(semantica, op_and);
             break;
@@ -1771,7 +1840,7 @@ void AnalizadorSintactico::ejecutarAccion(int accion)
             }
             break;
 
-        // Acciones 17 y 18: Disyunción ||
+        // Acciones 17 y 18: operacion logica OR ||
         case AS_17:
             empujarOperador(semantica, op_or);
             break;
@@ -1787,10 +1856,10 @@ void AnalizadorSintactico::ejecutarAccion(int accion)
     }
 }
 
+
 // ─────────────────────────────────────────────────────────────────────────────
 // SECCIÓN 4 — ALGORITMO PRINCIPAL DEL ANALIZADOR SINTÁCTICO Y SEMÁNTICO (LL1)
 // ─────────────────────────────────────────────────────────────────────────────
-
 void AnalizadorSintactico::analizar(const std::string& codigo)
 {
     errores.clear();

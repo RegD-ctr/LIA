@@ -131,7 +131,6 @@ const int NT_OPREL       = 231;
 const int AS_01 = 301;
 const int AS_02 = 302;
 const int AS_03 = 303;
-const int AS_04 = 304;
 const int AS_05 = 305;
 const int AS_06 = 306;
 const int AS_07 = 307;
@@ -343,7 +342,6 @@ struct AnalizadorSintactico {
     // Acciones de negación (2, 3, 4)
     void accion_02();
     void accion_03();
-    void accion_04();
 
     void accion_19();
     void accion_20();

@@ -651,7 +651,6 @@ std::string nombreSimbolo(int s) {
         case AS_01:          return "AS_01";
         case AS_02:          return "AS_02";
         case AS_03:          return "AS_03";
-        case AS_04:          return "AS_04";
         case AS_05:          return "AS_05";
         case AS_06:          return "AS_06";
         case AS_07:          return "AS_07";
@@ -928,7 +927,7 @@ int tipoDeToken(int tipoToken)
 #define ERR TIPO_ERROR
 #define INT TIPO_INT
 #define FLT TIPO_FLOAT
-#define NOT TIPO_NOTACION   // notación científica: se trata como real
+#define NOT TIPO_NOTACION 
 #define CHR TIPO_CHAR
 #define STR TIPO_STRING
 #define BOL TIPO_BOOL
@@ -1272,7 +1271,7 @@ static void cerrarBloqueCiclo(EstadoSemantico& e, int numPropias)
 
 //----------------------------------------ACCIONES PARA ESTATUTO IF------------------------------------------------
 // AS_21: después de ')' del if → Gotof
-    void AnalizadorSintactico::accion_21()
+void AnalizadorSintactico::accion_21()
     {
         if (semantica.pila_operandos.empty() || semantica.pila_tipos.empty()) {
             marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
@@ -1302,7 +1301,7 @@ static void cerrarBloqueCiclo(EstadoSemantico& e, int numPropias)
     }
 
     // AS_22: al entrar al else → Goto + rellenar el Gotof
-    void AnalizadorSintactico::accion_22()
+void AnalizadorSintactico::accion_22()
     {
         int p = buscarTopeNoBreak(semantica);
         if (p < 0) {
@@ -1321,7 +1320,7 @@ static void cerrarBloqueCiclo(EstadoSemantico& e, int numPropias)
     }
 
     // AS_23: fin del if / if-else → rellenar el último pendiente
-    void AnalizadorSintactico::accion_23()
+void AnalizadorSintactico::accion_23()
     {
         int p = buscarTopeNoBreak(semantica);
         if (p < 0) {
@@ -1501,7 +1500,7 @@ void AnalizadorSintactico::accion_31()
     empujarSalto(semantica, codificarBreak(idx));
 }
 
-//----------------------------------------ACCION PARA ESTATUTO INPUT------------------------------------------------
+//----------------------------------------ACCION PARA ESTATUTO READ/INPUT------------------------------------------------
 void AnalizadorSintactico::accion_19()
 {
     if (semantica.pila_operandos.size() < 2 || semantica.pila_tipos.size() < 2) {
@@ -1536,7 +1535,7 @@ void AnalizadorSintactico::accion_19()
         regresarTemporal(semantica, std::stoi(res.nombre.substr(1)));
 }
 
-//----------------------------------------ACCION PARA ESTATUTO OUTPUT------------------------------------------------
+//----------------------------------------ACCION PARA ESTATUTO WRITE/OUTPUT------------------------------------------------
 void AnalizadorSintactico::accion_20()
 {
     if (semantica.pila_operandos.empty() || semantica.pila_tipos.empty()) {
@@ -1558,6 +1557,7 @@ void AnalizadorSintactico::accion_20()
     if (res.clase == CLASE_TEMPORAL)
         regresarTemporal(semantica, std::stoi(res.nombre.substr(1)));
 }
+
 //----------------------------------------ACCIONES DE NEGACION UNARIA------------------------------------------------
 // Acciones (2, 3, 4)
 void AnalizadorSintactico::accion_02()
@@ -1614,33 +1614,6 @@ void AnalizadorSintactico::accion_03()
         empujarOperando(semantica, {nomTemp, -1, CLASE_TEMPORAL});
     }
     empujarTipo(semantica, tipoRes);
-}
-
-void AnalizadorSintactico::accion_04()
-{
-    if (semantica.pila_operadores.empty() || semantica.pila_tipos.empty() || semantica.pila_operandos.empty()) {
-        marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
-                             "Error semántico interno: pila vacía en negación unaria (AS_04)");
-        return;
-    }
-
-    if (semantica.pila_operadores.back() == OP_NEG) {
-        int tipo1 = semantica.pila_tipos.back();
-        if (tipo1 == TIPO_CHAR || tipo1 == TIPO_STRING) {
-            int t = 0;
-            sacarTipo(semantica, t);
-            Operando id1;
-            sacarOperando(semantica, id1);
-            int op = 0;
-            sacarOperador(semantica, op);
-
-            marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
-                                 "no se pueden negar char o string");
-
-            empujarOperando(semantica, id1);
-            empujarTipo(semantica, tipo1);
-        }
-    }
 }
 
 // Despachador de acciones semánticas integradas en el flujo LL(1)
@@ -1707,7 +1680,6 @@ void AnalizadorSintactico::ejecutarAccion(int accion)
         // Acciones 2, 3, 4: Negación unaria
         case AS_02: accion_02(); break;
         case AS_03: accion_03(); break;
-        case AS_04: accion_04(); break;
 
         case AS_19: accion_19(); break;
         case AS_20: accion_20(); break;

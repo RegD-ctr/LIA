@@ -8,10 +8,12 @@ TEMPLATE = app
 SOURCES += \
     main.cpp \
     mainwindow.cpp \
+    codeeditor.cpp \
     ../LIA/LIA.cpp
 
 HEADERS += \
-    mainwindow.h
+    mainwindow.h \
+    codeeditor.h
 
 DEFINES += LIA_GUI_MODE
 

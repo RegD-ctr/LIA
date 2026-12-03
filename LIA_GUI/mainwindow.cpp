@@ -7,6 +7,12 @@
 #include <QTextStream>
 #include <QFile>
 #include "../LIA/LIA.h"
+#include <QMenuBar>
+#include <QToolBar>
+#include <QStatusBar>
+#include <QMessageBox>
+#include <QTextCursor>
+
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     setWindowTitle("-- LIA - Entorno de Compilación y Traducción --");
@@ -20,7 +26,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     setCentralWidget(central);
 
     // Editor de código fuente
-    editorCodigo = new QTextEdit();
+    editorCodigo = new CodeEditor();
     editorCodigo->setPlaceholderText("Escribe o abre un archivo de código LIA aquí...");
     editorCodigo->setFont(QFont("Courier New", 11));
 
@@ -110,6 +116,13 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     btnAnalizar = new QPushButton("Analizar y Traducir");
     btnSalir = new QPushButton("Salir");
 
+    // Identificadores para estilos especiales y cursor de mano
+    btnAnalizar->setObjectName("btnAnalizar");
+    btnSalir->setObjectName("btnSalir");
+    for (QPushButton *btn : {btnAbrir, btnGuardar, btnLimpiar, btnAnalizar, btnSalir}) {
+        btn->setCursor(Qt::PointingHandCursor);
+    }
+
     QHBoxLayout *layoutBotones = new QHBoxLayout();
     layoutBotones->addWidget(btnAbrir);
     layoutBotones->addWidget(btnGuardar);
@@ -128,6 +141,186 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     connect(btnLimpiar, &QPushButton::clicked, this, &MainWindow::onLimpiar);
     connect(btnAnalizar, &QPushButton::clicked, this, &MainWindow::onAnalizar);
     connect(btnSalir, &QPushButton::clicked, this, &QWidget::close);
+
+    configurarMenusYBarra();
+    configurarBarraEstado();
+    aplicarTema(temaOscuro);
+    connect(editorCodigo, &QPlainTextEdit::cursorPositionChanged,
+            this, &MainWindow::actualizarPosicionCursor);
+}
+
+void MainWindow::configurarMenusYBarra() {
+    // --- Acciones con atajos de teclado ---
+    QAction *actNuevo = new QAction("Nuevo", this);
+    actNuevo->setShortcut(QKeySequence::New); // Ctrl+N
+    connect(actNuevo, &QAction::triggered, this, &MainWindow::onNuevo);
+
+    QAction *actAbrir = new QAction("Abrir...", this);
+    actAbrir->setShortcut(QKeySequence::Open); // Ctrl+O
+    connect(actAbrir, &QAction::triggered, this, &MainWindow::onAbrir);
+
+    QAction *actGuardar = new QAction("Guardar", this);
+    actGuardar->setShortcut(QKeySequence::Save); // Ctrl+S
+    connect(actGuardar, &QAction::triggered, this, &MainWindow::onGuardar);
+
+    QAction *actSalir = new QAction("Salir", this);
+    actSalir->setShortcut(QKeySequence::Quit);
+    connect(actSalir, &QAction::triggered, this, &QWidget::close);
+
+    QAction *actAnalizar = new QAction("▶ Analizar", this);
+    actAnalizar->setShortcut(QKeySequence(Qt::Key_F5)); // F5
+    connect(actAnalizar, &QAction::triggered, this, &MainWindow::onAnalizar);
+
+    actTema = new QAction("Tema Claro", this);
+    actTema->setShortcut(QKeySequence("Ctrl+T"));
+    connect(actTema, &QAction::triggered, this, &MainWindow::onCambiarTema);
+
+    // --- Barra de Menús ---
+    QMenu *menuArchivo = menuBar()->addMenu("&Archivo");
+    menuArchivo->addAction(actNuevo);
+    menuArchivo->addAction(actAbrir);
+    menuArchivo->addAction(actGuardar);
+    menuArchivo->addSeparator();
+    menuArchivo->addAction(actSalir);
+
+    QMenu *menuCompilar = menuBar()->addMenu("&Compilar");
+    menuCompilar->addAction(actAnalizar);
+
+    QMenu *menuVer = menuBar()->addMenu("&Ver");
+    menuVer->addAction(actTema);
+}
+
+void MainWindow::configurarBarraEstado() {
+    lblEstado  = new QLabel("  Listo  ");
+    lblArchivo = new QLabel("Sin título.lia");
+    lblCursor  = new QLabel("Ln 1, Col 1");
+
+    statusBar()->addWidget(lblEstado);
+    statusBar()->addPermanentWidget(lblArchivo);
+    statusBar()->addPermanentWidget(lblCursor);
+}
+
+void MainWindow::actualizarPosicionCursor() {
+    QTextCursor c = editorCodigo->textCursor();
+    lblCursor->setText(QString("Ln %1, Col %2")
+                           .arg(c.blockNumber() + 1)
+                           .arg(c.positionInBlock() + 1));
+}
+
+void MainWindow::onNuevo() {
+    editorCodigo->clear();
+    lblArchivo->setText("Sin título.lia");
+    lblEstado->setText("  Listo  ");
+    lblEstado->setStyleSheet("");
+}
+
+void MainWindow::onCambiarTema() {
+    temaOscuro = !temaOscuro;
+    aplicarTema(temaOscuro);
+    actTema->setText(temaOscuro ? "Tema Claro" : "Tema Oscuro");
+}
+
+void MainWindow::aplicarTema(bool oscuro) {
+    if (oscuro) {
+        setStyleSheet(R"(
+            QMainWindow, QWidget { background-color: #1E1E1E; color: #D4D4D4; font-family: 'Segoe UI'; font-size: 10pt; }
+            QMenuBar { background-color: #2D2D30; color: #CCCCCC; border-bottom: 1px solid #3E3E42; }
+            QMenuBar::item:selected { background-color: #3E3E42; }
+            QMenu { background-color: #252526; color: #CCCCCC; border: 1px solid #454545; }
+            QMenu::item:selected { background-color: #094771; }
+            QToolBar { background-color: #252526; border-bottom: 1px solid #3E3E42; spacing: 6px; padding: 4px; }
+            QToolButton { background-color: transparent; color: #D4D4D4; padding: 5px 10px; border-radius: 4px; }
+            QToolButton:hover { background-color: #3E3E42; }
+            QPlainTextEdit, QTextEdit { background-color: #1E1E1E; color: #D4D4D4; border: 1px solid #3E3E42; selection-background-color: #264F78; }
+            QTabWidget::pane { border: 1px solid #3E3E42; background-color: #1E1E1E; }
+            QTabBar::tab { background-color: #2D2D30; color: #969696; padding: 6px 14px; border: 1px solid #3E3E42; border-bottom: none; }
+            QTabBar::tab:selected { background-color: #1E1E1E; color: #FFFFFF; border-top: 2px solid #007ACC; }
+            QTableWidget { background-color: #1E1E1E; alternate-background-color: #252526; color: #D4D4D4; gridline-color: #333337; border: 1px solid #3E3E42; }
+            QHeaderView::section { background-color: #2D2D30; color: #CCCCCC; padding: 5px; border: 1px solid #3E3E42; font-weight: bold; }
+            QStatusBar { background-color: #007ACC; color: #FFFFFF; }
+            QStatusBar QLabel { color: #FFFFFF; padding: 0 8px; }
+            QSplitter::handle { background-color: #3E3E42; }
+            QPushButton {
+                background-color: #2D2D30;
+                color: #D4D4D4;
+                border: 1px solid #3E3E42;
+                border-radius: 5px;
+                padding: 7px 16px;
+                font-weight: 500;
+            }
+            QPushButton:hover {
+                background-color: #3E3E42;
+                border: 1px solid #007ACC;
+                color: #FFFFFF;
+            }
+            QPushButton:pressed {
+                background-color: #094771;
+                padding-top: 8px;
+                padding-bottom: 6px;
+            }
+            QPushButton#btnAnalizar {
+                background-color: #007ACC;
+                color: #FFFFFF;
+                border: 1px solid #007ACC;
+                font-weight: bold;
+            }
+            QPushButton#btnAnalizar:hover {
+                background-color: #1C97EA;
+                border: 1px solid #4FC3F7;
+            }
+            QPushButton#btnAnalizar:pressed {
+                background-color: #005A9E;
+            }
+            QPushButton#btnSalir:hover {
+                background-color: #B71C1C;
+                border: 1px solid #E53935;
+                color: #FFFFFF;
+            }
+        )");
+    } else {
+        setStyleSheet(R"(
+            QMainWindow, QWidget { background-color: #F3F3F3; color: #1E1E1E; font-family: 'Segoe UI'; font-size: 10pt; }
+            QToolBar { background-color: #EAEAEA; border-bottom: 1px solid #CCCCCC; spacing: 6px; padding: 4px; }
+            QToolButton { padding: 5px 10px; border-radius: 4px; }
+            QToolButton:hover { background-color: #DCDCDC; }
+            QPlainTextEdit, QTextEdit { background-color: #FFFFFF; color: #1E1E1E; border: 1px solid #CCCCCC; }
+            QTableWidget { background-color: #FFFFFF; alternate-background-color: #F7F7F7; gridline-color: #E0E0E0; }
+            QHeaderView::section { background-color: #E5E5E5; color: #1E1E1E; padding: 5px; border: 1px solid #CCCCCC; font-weight: bold; }
+            QStatusBar { background-color: #007ACC; color: #FFFFFF; }
+            QStatusBar QLabel { color: #FFFFFF; padding: 0 8px; }
+            QPushButton {
+                background-color: #E5E5E5;
+                color: #1E1E1E;
+                border: 1px solid #CCCCCC;
+                border-radius: 5px;
+                padding: 7px 16px;
+                font-weight: 500;
+            }
+            QPushButton:hover {
+                background-color: #D6E9F8;
+                border: 1px solid #007ACC;
+            }
+            QPushButton:pressed {
+                background-color: #B8D9F3;
+                padding-top: 8px;
+                padding-bottom: 6px;
+            }
+            QPushButton#btnAnalizar {
+                background-color: #007ACC;
+                color: #FFFFFF;
+                border: 1px solid #007ACC;
+                font-weight: bold;
+            }
+            QPushButton#btnAnalizar:hover {
+                background-color: #1C97EA;
+            }
+            QPushButton#btnSalir:hover {
+                background-color: #D32F2F;
+                border: 1px solid #B71C1C;
+                color: #FFFFFF;
+            }
+        )");
+    }
 }
 
 void MainWindow::onAbrir() {
@@ -141,7 +334,7 @@ void MainWindow::onAbrir() {
         QFile file(archivo);
         if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
             QTextStream in(&file);
-            editorCodigo->setText(in.readAll());
+            editorCodigo->setPlainText(in.readAll());
             file.close();
         }
     }
@@ -454,5 +647,22 @@ void MainWindow::onAnalizar()
         tablaPilas->setItem(row, 2, new QTableWidgetItem(tipo));
         tablaPilas->setItem(row, 3, new QTableWidgetItem(salto));
         tablaPilas->setItem(row, 4, new QTableWidgetItem(avail));
+    }
+
+    bool sinErroresTexto = textoErrores.isEmpty();
+    bool sinErroresSemanticos = sintactico.semantica.errores.empty();
+
+    if (sinErroresTexto && sintactico.exitoso && sinErroresSemanticos) {
+        lblEstado->setText("   Compilación exitosa  ");
+        lblEstado->setStyleSheet("background-color: #2E7D32; color: white; font-weight: bold; border-radius: 3px;");
+    } else if (!sintactico.exitoso) {
+        lblEstado->setText("   Error sintáctico  ");
+        lblEstado->setStyleSheet("background-color: #C62828; color: white; font-weight: bold; border-radius: 3px;");
+    } else if (!sinErroresSemanticos) {
+        lblEstado->setText("   Errores semánticos  ");
+        lblEstado->setStyleSheet("background-color: #EF6C00; color: white; font-weight: bold; border-radius: 3px;");
+    } else {
+        lblEstado->setText("   Errores léxicos  ");
+        lblEstado->setStyleSheet("background-color: #C62828; color: white; font-weight: bold; border-radius: 3px;");
     }
 }

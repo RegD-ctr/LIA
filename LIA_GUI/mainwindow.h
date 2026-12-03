@@ -7,6 +7,9 @@
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QHeaderView>
+#include "codeeditor.h"
+#include <QLabel>
+#include <QAction>
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -19,10 +22,13 @@ private slots:
     void onGuardar();
     void onLimpiar();
     void onAnalizar();
+    void onNuevo();
+    void onCambiarTema();
+    void actualizarPosicionCursor();
 
 private:
     // Editor principal de código
-    QTextEdit *editorCodigo;
+    CodeEditor *editorCodigo;
 
     // Componente de Pestañas (Tabbed Pane)
     QTabWidget *tabPanel;
@@ -48,6 +54,16 @@ private:
     QPushButton *btnLimpiar;
     QPushButton *btnAnalizar;
     QPushButton *btnSalir;
+
+    QLabel *lblArchivo;
+    QLabel *lblCursor;
+    QLabel *lblEstado;
+    QAction *actTema;
+    bool temaOscuro = true;
+
+    void configurarMenusYBarra();
+    void configurarBarraEstado();
+    void aplicarTema(bool oscuro);
 };
 
 #endif // MAINWINDOW_H

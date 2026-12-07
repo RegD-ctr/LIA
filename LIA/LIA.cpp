@@ -876,6 +876,7 @@ std::string nombreOperador(int codigo)
         case multiplicacion: return "*";
         case division:       return "/";
         case modulus:        return "%";
+        case asigna:         return "=";
         case igual:          return "==";
         case diferente:      return "!=";
         case menor:          return "<";
@@ -885,6 +886,11 @@ std::string nombreOperador(int codigo)
         case op_and:         return "&&";
         case op_or:          return "||";
         case op_not:         return "!";
+        case OP_GOTO:        return "Goto";
+        case OP_GOTOF:       return "Gotof";
+        case OP_GOTOV:       return "Gotov";
+        case OP_IN:          return "in";
+        case OP_OUT:         return "out";
         case OP_NEG:         return "NEG";
         case OP_FONDO_FALSO: return "(";
         default:             return "?";
@@ -1073,7 +1079,9 @@ int insertarConstante(EstadoSemantico& e, const std::string& lexema, int tipo)
         return it->second;
     }
 
-    int direccion = static_cast<int>(e.tabla_constantes.size());
+    int indice    = static_cast<int>(e.tabla_constantes.size());
+    int direccion = BASE_CTE + indice;
+
     Constante c;
     c.valor     = lexema;
     c.tipo      = tipo;
@@ -1092,14 +1100,16 @@ int insertarSimbolo(EstadoSemantico& e, const std::string& nombre, int tipo)
         return -1;
     }
 
-    int direccion = static_cast<int>(e.tabla_simbolos.size());
+    int indice    = static_cast<int>(e.tabla_simbolos.size());
+    int direccion = BASE_VAR + indice;
+
     Simbolo s;
     s.nombre    = nombre;
     s.tipo      = tipo;
     s.direccion = direccion;
 
     e.tabla_simbolos.push_back(s);
-    e.indice_simbolos[nombre] = direccion;
+    e.indice_simbolos[nombre] = indice;
     return direccion;
 }
 
@@ -1113,7 +1123,7 @@ int buscarSimbolo(const EstadoSemantico& e, const std::string& nombre)
 }
 
 // ── Generación y Relleno de Cuádruplos (Backpatching) ──
-int generarCuadruplo(EstadoSemantico& e, const std::string& oper, const std::string& op1, const std::string& op2, const std::string& resultado)
+int generarCuadruplo(EstadoSemantico& e, int oper, int op1, int op2, int resultado)
 {
     Cuadruplo q;
     q.oper      = oper;
@@ -1121,7 +1131,6 @@ int generarCuadruplo(EstadoSemantico& e, const std::string& oper, const std::str
     q.op2       = op2;
     q.resultado = resultado;
     e.tabla_cuadruplos.push_back(q);
-    // Devuelve el índice basado en 1 (BASE_CUADRUPLOS)
     return static_cast<int>(e.tabla_cuadruplos.size()) - 1 + BASE_CUADRUPLOS;
 }
 
@@ -1130,7 +1139,7 @@ int siguienteIndiceCuadruplo(const EstadoSemantico& e)
     return static_cast<int>(e.tabla_cuadruplos.size()) + BASE_CUADRUPLOS;
 }
 
-bool rellenarCuadruplo(EstadoSemantico& e, int indiceCuadruplo, const std::string& destino)
+bool rellenarCuadruplo(EstadoSemantico& e, int indiceCuadruplo, int destino)
 {
     int vecIdx = indiceCuadruplo - BASE_CUADRUPLOS;
     if (vecIdx < 0 || vecIdx >= static_cast<int>(e.tabla_cuadruplos.size())) {
@@ -1141,14 +1150,56 @@ bool rellenarCuadruplo(EstadoSemantico& e, int indiceCuadruplo, const std::strin
     return true;
 }
 
-// ── Implementación de Métodos de AnalizadorSintactico ──
+// ── Traducción de cuádruplos numéricos a texto (para la capa de interfaz) ──
+bool esOperadorSalto(int codigo)
+{
+    return codigo == OP_GOTO || codigo == OP_GOTOF || codigo == OP_GOTOV;
+}
+
+std::string traducirOperando(const EstadoSemantico& e, int direccion)
+{
+    if (direccion == DIR_NINGUNA)
+        return "--";
+
+    if (direccion >= BASE_TEMP)
+        return nombreTemporal(direccion - BASE_TEMP);
+
+    if (direccion >= BASE_CTE) {
+        int idx = direccion - BASE_CTE;
+        if (idx >= 0 && idx < static_cast<int>(e.tabla_constantes.size()))
+            return e.tabla_constantes[idx].valor;
+    }
+
+    if (direccion >= BASE_VAR) {
+        int idx = direccion - BASE_VAR;
+        if (idx >= 0 && idx < static_cast<int>(e.tabla_simbolos.size()))
+            return e.tabla_simbolos[idx].nombre;
+    }
+
+    return "?(" + std::to_string(direccion) + ")";
+}
+
+std::string traducirDestinoSalto(int destino)
+{
+    if (destino == SALTO_PENDIENTE) return "PENDIENTE";
+    if (destino == DIR_NINGUNA)     return "--";
+    return std::to_string(destino);
+}
+
+// Regresa al Avail un operando si era temporal
+static void liberarSiTemporal(EstadoSemantico& e, const Operando& op)
+{
+    if (op.clase == CLASE_TEMPORAL && op.direccion > BASE_TEMP) {
+        regresarTemporal(e, op.direccion - BASE_TEMP);
+    }
+}
 
 // Función unificada para operaciones binarias (Acciones 8, 10, 12, 16, 18)
 void AnalizadorSintactico::aplicarOperacionBinaria(bool resultadoBooleano)
 {
     if (semantica.pila_tipos.size() < 2 || semantica.pila_operandos.size() < 2 || semantica.pila_operadores.empty()) {
         marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
-                             "Error semántico interno: operandos u operadores insuficientes en la pila");
+                             "Error semántico interno: Pilas incompletas para la operacion");
         return;
     }
 
@@ -1167,41 +1218,28 @@ void AnalizadorSintactico::aplicarOperacionBinaria(bool resultadoBooleano)
 
     int tipoRes = AccionSemantica(tipo1, tipo2, oper);
     int numTemp = obtenerTemporal(semantica);
+    int dirTemp = BASE_TEMP + numTemp;
     std::string nomTemp = nombreTemporal(numTemp);
 
     if (tipoRes != TIPO_ERROR) {
         if (resultadoBooleano)
             tipoRes = TIPO_BOOL;
 
-        generarCuadruplo(semantica, nombreOperador(oper), op1.nombre, op2.nombre, nomTemp);
-        empujarOperando(semantica, {nomTemp, -1, CLASE_TEMPORAL});
+        generarCuadruplo(semantica, oper, op1.direccion, op2.direccion, dirTemp);
+        empujarOperando(semantica, {nomTemp, dirTemp, CLASE_TEMPORAL});
         empujarTipo(semantica, tipoRes);
     } else {
         if (tipo1 != TIPO_ERROR && tipo2 != TIPO_ERROR) {
             marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna, "Tipos incompatibles");
         }
-        generarCuadruplo(semantica, nombreOperador(oper), op1.nombre, op2.nombre, nomTemp);
-        empujarOperando(semantica, {nomTemp, -1, CLASE_TEMPORAL});
+        generarCuadruplo(semantica, oper, op1.direccion, op2.direccion, dirTemp);
+        empujarOperando(semantica, {nomTemp, dirTemp, CLASE_TEMPORAL});
         empujarTipo(semantica, TIPO_ERROR);
     }
 
     // Regresar al Avail los operandos que eran temporales
-    if (op1.clase == CLASE_TEMPORAL) {
-        if (op1.nombre.size() > 1 && op1.nombre[0] == 'T') {
-            try {
-                int n = std::stoi(op1.nombre.substr(1));
-                regresarTemporal(semantica, n);
-            } catch (...) {}
-        }
-    }
-    if (op2.clase == CLASE_TEMPORAL) {
-        if (op2.nombre.size() > 1 && op2.nombre[0] == 'T') {
-            try {
-                int n = std::stoi(op2.nombre.substr(1));
-                regresarTemporal(semantica, n);
-            } catch (...) {}
-        }
-    }
+    liberarSiTemporal(semantica, op1);
+    liberarSiTemporal(semantica, op2);
 }
 
 // ASIGNACIÓN:  EST_ASIG → id AS_01 = EXPR AS_19 ;
@@ -1227,14 +1265,6 @@ static bool asignacionCompatible(int tipoDestino, int tipoExpr)
     return ASIGNA_OK[tipoDestino][tipoExpr] == 1;
 }
 
-// Regresa al Avail un operando si era temporal
-static void liberarSiTemporal(EstadoSemantico& e, const Operando& op)
-{
-    if (op.clase == CLASE_TEMPORAL && op.nombre.size() > 1 && op.nombre[0] == 'T') {
-        try { regresarTemporal(e, std::stoi(op.nombre.substr(1))); } catch (...) {}
-    }
-}
-
 // ── Soporte de 'break' sobre pila_saltos ──
 // break pendiente = -idx - 2  (idx >= 1  →  valor <= -3)
 static int  codificarBreak(int idxCuadruplo) { return -idxCuadruplo - 2; }
@@ -1253,7 +1283,7 @@ static int buscarTopeNoBreak(const EstadoSemantico& e)
 static void resolverBreaksDelTope(EstadoSemantico& e, int destino)
 {
     while (!e.pila_saltos.empty() && esSaltoBreak(e.pila_saltos.back())) {
-        rellenarCuadruplo(e, decodificarBreak(e.pila_saltos.back()), std::to_string(destino));
+        rellenarCuadruplo(e, decodificarBreak(e.pila_saltos.back()), destino);
         e.pila_saltos.pop_back();
     }
 }
@@ -1290,10 +1320,10 @@ void AnalizadorSintactico::accion_21()
             empujarSalto(semantica, -1);
         } else if (tipoCond != TIPO_BOOL) {
             marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
-                                "La condición del if debe ser de tipo bool, no " + nombreTipoDato(tipoCond));
+                                "Tipo de condicion no valida " + nombreTipoDato(tipoCond));
             empujarSalto(semantica, -1);
         } else {
-            int idx = generarCuadruplo(semantica, "Gotof", cond.nombre, "--", "PENDIENTE");
+            int idx = generarCuadruplo(semantica, OP_GOTOF, cond.direccion, DIR_NINGUNA, SALTO_PENDIENTE);
             empujarSalto(semantica, idx);
         }
 
@@ -1313,8 +1343,8 @@ void AnalizadorSintactico::accion_22()
         if (pendiente == SALTO_ERROR)          // condición inválida: el -1 se queda en su lugar
             return;
 
-        int idxGoto = generarCuadruplo(semantica, "Goto", "--", "--", "PENDIENTE");
-        rellenarCuadruplo(semantica, pendiente, std::to_string(siguienteIndiceCuadruplo(semantica)));
+        int idxGoto = generarCuadruplo(semantica, OP_GOTO, DIR_NINGUNA, DIR_NINGUNA, SALTO_PENDIENTE);
+        rellenarCuadruplo(semantica, pendiente, siguienteIndiceCuadruplo(semantica));
 
         semantica.pila_saltos[p] = idxGoto;    // reemplaza en su lugar; los breaks de arriba no se mueven
     }
@@ -1332,7 +1362,7 @@ void AnalizadorSintactico::accion_23()
         if (pendiente == SALTO_ERROR)
             return;
 
-        rellenarCuadruplo(semantica, pendiente, std::to_string(siguienteIndiceCuadruplo(semantica)));
+        rellenarCuadruplo(semantica, pendiente, siguienteIndiceCuadruplo(semantica));
     }
 
 //----------------------------------------ACCIONES PARA ESTATUTO DO-WHILE------------------------------------------------
@@ -1366,10 +1396,10 @@ void AnalizadorSintactico::accion_25()
             // error ya reportado: sin cascada
         } else if (tipoCond != TIPO_BOOL) {
             marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
-                                 "La condición del dowhile debe ser de tipo bool, no " +
+                                 "Tipo de condicion no valida" +
                                  nombreTipoDato(tipoCond));
         } else if (hayInicio) {
-            generarCuadruplo(semantica, "Gotov", cond.nombre, "--", std::to_string(dirInicio));
+           generarCuadruplo(semantica, OP_GOTOV, cond.direccion, DIR_NINGUNA, dirInicio);
         }
         liberarSiTemporal(semantica, cond);
     }
@@ -1411,7 +1441,7 @@ void AnalizadorSintactico::accion_27()
                                  "La condición del loop debe ser de tipo bool, no " +
                                  nombreTipoDato(tipoCond));
         } else if (hayInicio) {
-            generarCuadruplo(semantica, "Gotof", cond.nombre, "--", std::to_string(dirInicio));
+            generarCuadruplo(semantica, OP_GOTOF, cond.direccion, DIR_NINGUNA, dirInicio);
         }
         liberarSiTemporal(semantica, cond);
     }
@@ -1452,7 +1482,7 @@ void AnalizadorSintactico::accion_29()
                              nombreTipoDato(tipoCond));
         empujarSalto(semantica, -1);
     } else {
-        int idx = generarCuadruplo(semantica, "Gotof", cond.nombre, "--", "PENDIENTE");
+        int idx = generarCuadruplo(semantica, OP_GOTOF, cond.direccion, DIR_NINGUNA, SALTO_PENDIENTE);
         empujarSalto(semantica, idx);
     }
 
@@ -1473,9 +1503,9 @@ void AnalizadorSintactico::accion_30()
     int falso   = semantica.pila_saltos[p];
     int retorno = semantica.pila_saltos[p - 1];
 
-    if (falso != SALTO_ERROR) {                    // condición inválida: nada que emitir ni rellenar
-        generarCuadruplo(semantica, "Goto", "--", "--", std::to_string(retorno));
-        rellenarCuadruplo(semantica, falso, std::to_string(siguienteIndiceCuadruplo(semantica)));
+    if (falso != SALTO_ERROR) {
+        generarCuadruplo(semantica, OP_GOTO, DIR_NINGUNA, DIR_NINGUNA, retorno);
+        rellenarCuadruplo(semantica, falso, siguienteIndiceCuadruplo(semantica));
     }
 
     cerrarBloqueCiclo(semantica, 2);               // breaks → mismo destino que el Gotof; saca Gotof, inicio y marca
@@ -1496,7 +1526,7 @@ void AnalizadorSintactico::accion_31()
         return;                                    // no se emite nada: las pilas quedan balanceadas
     }
 
-    int idx = generarCuadruplo(semantica, "Goto", "--", "--", "PENDIENTE");
+    int idx = generarCuadruplo(semantica, OP_GOTO, DIR_NINGUNA, DIR_NINGUNA, SALTO_PENDIENTE);
     empujarSalto(semantica, codificarBreak(idx));
 }
 
@@ -1524,15 +1554,14 @@ void AnalizadorSintactico::accion_19()
     if (tipoDestino == TIPO_ERROR || tipoRes == TIPO_ERROR) {
 
     } else if (asignacionCompatible(tipoDestino, tipoRes)) {
-        generarCuadruplo(semantica, "=", res.nombre, "--", destino.nombre);
+        generarCuadruplo(semantica, asigna, res.direccion, DIR_NINGUNA, destino.direccion);
     } else {
         marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
                              "Tipos incompatibles: no se puede asignar " + nombreTipoDato(tipoRes) +
                              " a '" + destino.nombre + "' (" + nombreTipoDato(tipoDestino) + ")");
     }
 
-    if (res.clase == CLASE_TEMPORAL)
-        regresarTemporal(semantica, std::stoi(res.nombre.substr(1)));
+    liberarSiTemporal(semantica, res);
 }
 
 //----------------------------------------ACCION PARA ESTATUTO WRITE/OUTPUT------------------------------------------------
@@ -1551,11 +1580,9 @@ void AnalizadorSintactico::accion_20()
 
     // Si la expresión ya tenía error, ese error se reportó antes: no se genera el cuádruplo
     if (tipoRes != TIPO_ERROR)
-        generarCuadruplo(semantica, "out", "--", "--", res.nombre);
+        generarCuadruplo(semantica, OP_OUT, DIR_NINGUNA, DIR_NINGUNA, res.direccion);
 
-    // El resultado ya se usó: si era un temporal, regresa al Avail
-    if (res.clase == CLASE_TEMPORAL)
-        regresarTemporal(semantica, std::stoi(res.nombre.substr(1)));
+    liberarSiTemporal(semantica, res);
 }
 
 //----------------------------------------ACCIONES DE NEGACION UNARIA------------------------------------------------
@@ -1604,14 +1631,13 @@ void AnalizadorSintactico::accion_03()
     } else {
         // Variable o temporal: se genera el cuádruplo (NEG, x, --, Tn)
         int numTemp = obtenerTemporal(semantica);
+        int dirTemp = BASE_TEMP + numTemp;
         std::string nomTemp = nombreTemporal(numTemp);
-        generarCuadruplo(semantica, "NEG", op.nombre, "--", nomTemp);
- 
-        // Si el operando era un temporal, se regresa al Avail
-        if (op.clase == CLASE_TEMPORAL)
-            regresarTemporal(semantica, std::stoi(op.nombre.substr(1)));
- 
-        empujarOperando(semantica, {nomTemp, -1, CLASE_TEMPORAL});
+        generarCuadruplo(semantica, OP_NEG, op.direccion, DIR_NINGUNA, dirTemp);
+
+        liberarSiTemporal(semantica, op);
+       
+        empujarOperando(semantica, {nomTemp, dirTemp, CLASE_TEMPORAL});
     }
     empujarTipo(semantica, tipoRes);
 }
@@ -1626,16 +1652,18 @@ void AnalizadorSintactico::ejecutarAccion(int accion)
             variablesPendientes.clear();
             break;
 
-        case AS_ID: 
+        case AS_ID:
             if (enDeclaracion) {
                 variablesPendientes.push_back(ultimoConsumido.lexema);
             } else {
-                if (buscarSimbolo(semantica, ultimoConsumido.lexema) == -1) {
+                int idx = buscarSimbolo(semantica, ultimoConsumido.lexema);
+                if (idx == -1) {
                     marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
-                                         "variable no declarada: " + ultimoConsumido.lexema);
-                   } else {
-                        generarCuadruplo(semantica, "in", "--", "--", ultimoConsumido.lexema);
-                    }
+                                        "variable no declarada: " + ultimoConsumido.lexema);
+                } else {
+                    int dirVar = semantica.tabla_simbolos[idx].direccion;
+                    generarCuadruplo(semantica, OP_IN, DIR_NINGUNA, DIR_NINGUNA, dirVar);
+                }
             }
             break;
 
@@ -1657,15 +1685,15 @@ void AnalizadorSintactico::ejecutarAccion(int accion)
         // Acción 1: Push operando (variable o constante) y su tipo
         case AS_01: {
             if (ultimoConsumido.tipo == identificador) {
-                int dir = buscarSimbolo(semantica, ultimoConsumido.lexema);
-                if (dir != -1) {
-                    int tipo = semantica.tabla_simbolos[dir].tipo;
-                    empujarOperando(semantica, {ultimoConsumido.lexema, dir, CLASE_VARIABLE});
-                    empujarTipo(semantica, tipo);
+                int idx = buscarSimbolo(semantica, ultimoConsumido.lexema);
+                if (idx != -1) {
+                    const Simbolo& s = semantica.tabla_simbolos[idx];
+                    empujarOperando(semantica, {ultimoConsumido.lexema, s.direccion, CLASE_VARIABLE});
+                    empujarTipo(semantica, s.tipo);
                 } else {
                     marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
-                                         "variable no declarada: " + ultimoConsumido.lexema);
-                    empujarOperando(semantica, {ultimoConsumido.lexema, -1, CLASE_VARIABLE});
+                                        "variable no declarada: " + ultimoConsumido.lexema);
+                    empujarOperando(semantica, {ultimoConsumido.lexema, DIR_NINGUNA, CLASE_VARIABLE});
                     empujarTipo(semantica, TIPO_ERROR);
                 }
             } else {
@@ -1774,30 +1802,24 @@ void AnalizadorSintactico::ejecutarAccion(int accion)
 
                 int tipoRes = AccionSemanticaUnica(tipo, op_not);
                 int numTemp = obtenerTemporal(semantica);
+                int dirTemp = BASE_TEMP + numTemp;
                 std::string nomTemp = nombreTemporal(numTemp);
 
                 if (tipoRes != TIPO_ERROR) {
-                    generarCuadruplo(semantica, "!", id1.nombre, "--", nomTemp);
-                    empujarOperando(semantica, {nomTemp, -1, CLASE_TEMPORAL});
+                    generarCuadruplo(semantica, op_not, id1.direccion, DIR_NINGUNA, dirTemp);
+                    empujarOperando(semantica, {nomTemp, dirTemp, CLASE_TEMPORAL});
                     empujarTipo(semantica, tipoRes);
                 } else {
                     if (tipo != TIPO_ERROR) {
                         marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
-                                             "tipo incompatible con not");
+                                            "tipo incompatible con not");
                     }
-                    generarCuadruplo(semantica, "!", id1.nombre, "--", nomTemp);
-                    empujarOperando(semantica, {nomTemp, -1, CLASE_TEMPORAL});
+                    generarCuadruplo(semantica, op_not, id1.direccion, DIR_NINGUNA, dirTemp);
+                    empujarOperando(semantica, {nomTemp, dirTemp, CLASE_TEMPORAL});
                     empujarTipo(semantica, TIPO_ERROR);
                 }
 
-                if (id1.clase == CLASE_TEMPORAL) {
-                    if (id1.nombre.size() > 1 && id1.nombre[0] == 'T') {
-                        try {
-                            int n = std::stoi(id1.nombre.substr(1));
-                            regresarTemporal(semantica, n);
-                        } catch (...) {}
-                    }
-                }
+                liberarSiTemporal(semantica, id1);
             }
             break;
 

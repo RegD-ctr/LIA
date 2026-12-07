@@ -10,6 +10,8 @@
 #include "codeeditor.h"
 #include <QLabel>
 #include <QAction>
+#include <QCheckBox>
+#include "../LIA/LIA.h"
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -59,8 +61,11 @@ private:
     QLabel *lblCursor;
     QLabel *lblEstado;
     QAction *actTema;
+    QCheckBox *chkModoNumerico;
+    EstadoSemantico ultimoEstado;
     bool temaOscuro = true;
 
+    void actualizarTablaCuadruplos();
     void configurarMenusYBarra();
     void configurarBarraEstado();
     void aplicarTema(bool oscuro);

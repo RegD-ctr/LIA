@@ -76,11 +76,15 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     QWidget *tabCuadruplos = new QWidget();
     QVBoxLayout *layoutCuadruplos = new QVBoxLayout(tabCuadruplos);
 
+    chkModoNumerico = new QCheckBox("#");
+    chkModoNumerico->setCursor(Qt::PointingHandCursor);
+
     tablaCuadruplos = new QTableWidget();
     tablaCuadruplos->setColumnCount(5);
     tablaCuadruplos->setHorizontalHeaderLabels({"Num", "COPER", "OP1", "OP2", "RES"});
     tablaCuadruplos->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
 
+    layoutCuadruplos->addWidget(chkModoNumerico);
     layoutCuadruplos->addWidget(tablaCuadruplos);
 
     // --- PESTAÑA 4: ESTADO DE PILAS ---
@@ -141,13 +145,16 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     connect(btnLimpiar, &QPushButton::clicked, this, &MainWindow::onLimpiar);
     connect(btnAnalizar, &QPushButton::clicked, this, &MainWindow::onAnalizar);
     connect(btnSalir, &QPushButton::clicked, this, &QWidget::close);
-
+    
     configurarMenusYBarra();
     configurarBarraEstado();
     aplicarTema(temaOscuro);
     connect(editorCodigo, &QPlainTextEdit::cursorPositionChanged,
             this, &MainWindow::actualizarPosicionCursor);
-}
+
+    reiniciarEstadoSemantico(ultimoEstado);
+    connect(chkModoNumerico, &QCheckBox::toggled, this, &MainWindow::actualizarTablaCuadruplos);
+        }
 
 void MainWindow::configurarMenusYBarra() {
     // --- Acciones con atajos de teclado ---
@@ -238,7 +245,7 @@ void MainWindow::aplicarTema(bool oscuro) {
             QTableWidget { background-color: #1E1E1E; alternate-background-color: #252526; color: #D4D4D4; gridline-color: #333337; border: 1px solid #3E3E42; }
             QHeaderView::section { background-color: #2D2D30; color: #CCCCCC; padding: 5px; border: 1px solid #3E3E42; font-weight: bold; }
             QStatusBar { background-color: #007ACC; color: #FFFFFF; }
-            QStatusBar QLabel { color: #FFFFFF; padding: 0 8px; }
+            QStatusBar QLabel { background-color: transparent; color: #FFFFFF; padding: 0 8px; }
             QSplitter::handle { background-color: #3E3E42; }
             QPushButton {
                 background-color: #2D2D30;
@@ -287,7 +294,7 @@ void MainWindow::aplicarTema(bool oscuro) {
             QTableWidget { background-color: #FFFFFF; alternate-background-color: #F7F7F7; gridline-color: #E0E0E0; }
             QHeaderView::section { background-color: #E5E5E5; color: #1E1E1E; padding: 5px; border: 1px solid #CCCCCC; font-weight: bold; }
             QStatusBar { background-color: #007ACC; color: #FFFFFF; }
-            QStatusBar QLabel { color: #FFFFFF; padding: 0 8px; }
+            QStatusBar QLabel { background-color: transparent; color: #FFFFFF; padding: 0 8px; }
             QPushButton {
                 background-color: #E5E5E5;
                 color: #1E1E1E;
@@ -373,6 +380,7 @@ void MainWindow::onLimpiar() {
     tablaConstantes->setRowCount(0);
     tablaCuadruplos->setRowCount(0);
     tablaPilas->setRowCount(0);
+    reiniciarEstadoSemantico(ultimoEstado);
 }
 
 // funcion que convierte el numero del tipo a su nombre real
@@ -570,45 +578,35 @@ void MainWindow::onAnalizar()
     salidaSintaxis->setText(textoSintaxis);
     salidaErrores->setText(textoErrores.isEmpty() ? "Sin errores." : textoErrores);
 
-    // --- A) TABLA DE SÍMBOLOS (Direcciones e Índices desde 1) ---
+    // --- A) TABLA DE SÍMBOLOS ---
     tablaSimbolos->setRowCount(0);
     for (size_t i = 0; i < sintactico.semantica.tabla_simbolos.size(); ++i)
     {
         const auto &s = sintactico.semantica.tabla_simbolos[i];
         int row = tablaSimbolos->rowCount();
         tablaSimbolos->insertRow(row);
-        tablaSimbolos->setItem(row, 0, new QTableWidgetItem(QString::number(s.direccion + 1))); // NID / Dir desde 1
+        tablaSimbolos->setItem(row, 0, new QTableWidgetItem(QString::number(i + 1)));       // NID desde 1
         tablaSimbolos->setItem(row, 1, new QTableWidgetItem(QString::fromStdString(s.nombre)));
         tablaSimbolos->setItem(row, 2, new QTableWidgetItem(QString::fromStdString(nombreTipoDato(s.tipo))));
-        tablaSimbolos->setItem(row, 3, new QTableWidgetItem("RAM"));
-        tablaSimbolos->setItem(row, 4, new QTableWidgetItem(QString::number(i + 1)));           // AP desde 1
+        tablaSimbolos->setItem(row, 3, new QTableWidgetItem(QString::number(s.direccion))); // Dirección RAM (1000, 1001...)
+        tablaSimbolos->setItem(row, 4, new QTableWidgetItem(QString::number(i + 1)));       // AP desde 1
     }
 
-    // --- B) TABLA DE CONSTANTES (Direcciones desde 1) ---
+    // --- B) TABLA DE CONSTANTES ---
     tablaConstantes->setRowCount(0);
     for (size_t i = 0; i < sintactico.semantica.tabla_constantes.size(); ++i)
     {
         const auto &c = sintactico.semantica.tabla_constantes[i];
         int row = tablaConstantes->rowCount();
         tablaConstantes->insertRow(row);
-        tablaConstantes->setItem(row, 0, new QTableWidgetItem(QString::number(c.direccion + 1))); // NCTE desde 1
+        tablaConstantes->setItem(row, 0, new QTableWidgetItem(QString::number(c.direccion))); // Dir CTE (10000, 10001...)
         tablaConstantes->setItem(row, 1, new QTableWidgetItem(QString::fromStdString(c.valor)));
         tablaConstantes->setItem(row, 2, new QTableWidgetItem(QString::fromStdString(nombreTipoDato(c.tipo))));
     }
 
-    // --- C) TABLA DE CUÁDRUPLOS (Numeración desde 1) ---
-    tablaCuadruplos->setRowCount(0);
-    for (size_t i = 0; i < sintactico.semantica.tabla_cuadruplos.size(); ++i)
-    {
-        const auto &q = sintactico.semantica.tabla_cuadruplos[i];
-        int row = tablaCuadruplos->rowCount();
-        tablaCuadruplos->insertRow(row);
-        tablaCuadruplos->setItem(row, 0, new QTableWidgetItem(QString::number(i + 1)));          // # Cuádruplo desde 1
-        tablaCuadruplos->setItem(row, 1, new QTableWidgetItem(QString::fromStdString(q.oper)));
-        tablaCuadruplos->setItem(row, 2, new QTableWidgetItem(QString::fromStdString(q.op1)));
-        tablaCuadruplos->setItem(row, 3, new QTableWidgetItem(QString::fromStdString(q.op2)));
-        tablaCuadruplos->setItem(row, 4, new QTableWidgetItem(QString::fromStdString(q.resultado)));
-    }
+    // --- C) TABLA DE CUÁDRUPLOS ---
+    ultimoEstado = sintactico.semantica;
+    actualizarTablaCuadruplos();
 
     // --- D) ESTADO DE LAS PILAS SEMÁNTICAS ---
     tablaPilas->setRowCount(0);
@@ -650,7 +648,7 @@ void MainWindow::onAnalizar()
     }
 
     bool sinErroresTexto = textoErrores.isEmpty();
-    bool sinErroresSemanticos = sintactico.semantica.errores.empty();
+    bool sinErroresSemanticos = sintactico.exitosoSemantico;
 
     if (sinErroresTexto && sintactico.exitoso && sinErroresSemanticos) {
         lblEstado->setText("   Compilación exitosa  ");
@@ -664,5 +662,39 @@ void MainWindow::onAnalizar()
     } else {
         lblEstado->setText("   Errores léxicos  ");
         lblEstado->setStyleSheet("background-color: #C62828; color: white; font-weight: bold; border-radius: 3px;");
+    }
+}
+
+void MainWindow::actualizarTablaCuadruplos()
+{
+    bool modoNumerico = chkModoNumerico->isChecked();
+    tablaCuadruplos->setRowCount(0);
+
+    for (size_t i = 0; i < ultimoEstado.tabla_cuadruplos.size(); ++i)
+    {
+        const auto &q = ultimoEstado.tabla_cuadruplos[i];
+        int row = tablaCuadruplos->rowCount();
+        tablaCuadruplos->insertRow(row);
+
+        QString txtOper = modoNumerico
+                            ? QString::number(q.oper)
+                            : QString::fromStdString(nombreOperador(q.oper));
+        QString txtOp1  = modoNumerico
+                            ? QString::number(q.op1)
+                            : QString::fromStdString(traducirOperando(ultimoEstado, q.op1));
+        QString txtOp2  = modoNumerico
+                            ? QString::number(q.op2)
+                            : QString::fromStdString(traducirOperando(ultimoEstado, q.op2));
+        QString txtRes  = modoNumerico
+                            ? QString::number(q.resultado)
+                            : QString::fromStdString(esOperadorSalto(q.oper)
+                                                        ? traducirDestinoSalto(q.resultado)
+                                                        : traducirOperando(ultimoEstado, q.resultado));
+
+        tablaCuadruplos->setItem(row, 0, new QTableWidgetItem(QString::number(i + 1)));
+        tablaCuadruplos->setItem(row, 1, new QTableWidgetItem(txtOper));
+        tablaCuadruplos->setItem(row, 2, new QTableWidgetItem(txtOp1));
+        tablaCuadruplos->setItem(row, 3, new QTableWidgetItem(txtOp2));
+        tablaCuadruplos->setItem(row, 4, new QTableWidgetItem(txtRes));
     }
 }

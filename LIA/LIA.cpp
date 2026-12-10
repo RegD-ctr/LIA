@@ -943,6 +943,7 @@ std::string nombreOperador(int codigo)
         case OP_IN:          return "in";
         case OP_OUT:         return "out";
         case OP_NEG:         return "NEG";
+        case OP_VER:         return "VER";
         case OP_FONDO_FALSO: return "(";
         default:             return "?";
     }

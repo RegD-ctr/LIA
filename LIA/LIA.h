@@ -127,8 +127,9 @@ const int NT_FACT = 230;
 const int NT_OPREL = 231;
 const int NT_DIM   = 232;  // DIM    -> [ cte_entera ] DIM | ε
 const int NT_IDD_P = 233;  // ID' de declaración -> , id DIM ID'd | ε  (separado de NT_ID_P, que usa input)
-const int NT_ULTIMO = 233; // último no terminal (auxiliar para el control de la pila)
-
+const int NT_DIM2   = 234; // DIM2   -> [ AS_DIM2_INI EXPR AS_DIM2_CALC ] DIM2' | ε
+const int NT_DIM2_P = 235; // DIM2'  -> [ AS_DIM2_SIG EXPR AS_DIM2_CALC ] DIM2' | AS_DIM2_FIN
+const int NT_ULTIMO = 235;
 // ─────────────────────────────────────────────────────────────────────────────
 // ACCIONES SEMÁNTICAS (para traducción y generación de cuádruplos)
 // para no colisionar con TokenType ni con los no terminales
@@ -166,10 +167,14 @@ const int AS_31 = 334; // break: Goto al final del bloque
 const int AS_32 = 335; // dim: al leer '[' crea el NodoDim y lo enlaza
 const int AS_33 = 336; // dim: al leer cte_entera valida (>0) y acumula R
 const int AS_34 = 337; // dim: al cerrar DIM calcula tamTotal y los m_k
+const int AS_DIM2_INI  = 338; // acceso: primer '[' (saca la variable, abre contexto)
+const int AS_DIM2_CALC = 339; // acceso: tras cada EXPR de índice (VER, *, +)
+const int AS_DIM2_SIG  = 340; // acceso: '[' adicional (avanza de dimensión)
+const int AS_DIM2_FIN  = 341; // acceso: cierre (suma base, deja -T)
 
 // Última acción semántica válida (auxiliar para el control de la pila sintactica)
 //(se actualiza cada que se agregue una accion semantica nueva)
-const int AS_ULTIMA = 337;
+const int AS_ULTIMA = 341;
 
 // Auxiliares de tabla de símbolos
 const int AS_DECL_INI = 321;
@@ -207,6 +212,7 @@ const int TIPO_BOOL = 6;
 // Los operadores estándar usan su valor de TokenType (suma=105, resta=106, etc.)
 // ─────────────────────────────────────────────────────────────────────────────
 const int OP_NEG = 155;         // Negación aritmética unaria
+const int OP_VER=156;        // Verificación de limites (VER, idx, 0, dim-1)
 const int OP_GOTO = 150;        // Salto incondicional
 const int OP_GOTOF = 151;       // Salto en falso
 const int OP_GOTOV = 152;       // Salto en verdadero
@@ -242,8 +248,9 @@ const int NUM_UNARIOS = 2;
 // Número de tipos de datos (TIPO_ERROR .. TIPO_BOOL)
 const int NUM_TIPOS = 7;
 
-//columna extra de la tabla predictiva
+//columnas extra de la tabla predictiva
 const int COL_CORCHETE_ABRE = 45; // columna de '[' en TABLA
+const int COL_CORCHETE_CIERRA = 46; // columna de ']' en TABLA
 
 // ─────────────────────────────────────────────────────────────────────────────
 // ESTRUCTURAS DEL ANALIZADOR SEMÁNTICO
@@ -307,6 +314,15 @@ struct ErrorSemantico
     std::string mensaje;
 };
 
+struct InfoDimAcceso
+{
+    int idxSimbolo;    // Índice en tabla_simbolos (-1 si hubo error)
+    int idxNodoActual; // Índice actual en tabla_dim (-1 si ya excedió)
+    int dimActual;     // Contador DIM (1-based)
+    int tipoElemento;  // Tipo base del arreglo (TIPO_*)
+    bool excedidoReportado = false; // Evita repetir "demasiados índices"
+};
+
 // Estado completo del análisis semántico
 struct EstadoSemantico
 {
@@ -316,6 +332,7 @@ struct EstadoSemantico
     std::vector<int> pila_tipos;      // Un código de tipo por cada operando
     std::vector<int> pila_saltos;     // Índices de cuádruplos pendientes de rellenar
     std::vector<int> pila_avails;     // Números de temporales libres
+    std::vector<InfoDimAcceso> pila_dimensionadas;
     int contadorTemporales;
 
     // ── Tablas ──
@@ -369,6 +386,8 @@ struct AnalizadorLexicoIncremental
 // ─────────────────────────────────────────────────────────────────────────────
 struct AnalizadorSintactico
 {
+    token preanalisis; // lookahead actual
+
     std::vector<ErrorSintactico> errores;
     bool exitoso;
 
@@ -405,10 +424,16 @@ struct AnalizadorSintactico
     void accion_30();
     void accion_31();
 
-    // Acciones de variables dimensionadas
+    // Acciones de variables dimensionadas (declaracion)
     void accion_32();
     void accion_33();
     void accion_34();
+    //Acciones de variables dimensionadas (acceso)
+    void accion_dim2_ini();
+    void accion_dim2_calc();
+    void accion_dim2_sig();
+    void accion_dim2_fin();
+
 
     void analizar(const std::string &codigo);
 };

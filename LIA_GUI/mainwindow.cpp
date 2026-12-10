@@ -98,8 +98,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     QVBoxLayout *layoutPilas = new QVBoxLayout(tabPilas);
 
     tablaPilas = new QTableWidget();
-    tablaPilas->setColumnCount(5);
-    tablaPilas->setHorizontalHeaderLabels({"OPERADORES", "OPERANDOS", "TIPOS", "SALTOS", "AVAILS"});
+    tablaPilas->setColumnCount(6);
+    tablaPilas->setHorizontalHeaderLabels({"OPERADORES", "OPERANDOS", "TIPOS", "SALTOS", "AVAILS", "DIMENSIONADAS"});
     tablaPilas->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
 
     layoutPilas->addWidget(tablaPilas);
@@ -637,7 +637,8 @@ void MainWindow::onAnalizar()
         sintactico.semantica.pila_operandos.size(),
         sintactico.semantica.pila_tipos.size(),
         sintactico.semantica.pila_saltos.size(),
-        sintactico.semantica.pila_avails.size()
+        sintactico.semantica.pila_avails.size(),
+        sintactico.semantica.pila_dimensionadas.size()
     });
 
     for (size_t i = 0; i < maxFilas; ++i)
@@ -662,11 +663,24 @@ void MainWindow::onAnalizar()
                           ? QString::fromStdString(nombreTemporal(sintactico.semantica.pila_avails[i])) 
                           : "";
 
+        QString dimInfo = "";
+        if (i < sintactico.semantica.pila_dimensionadas.size()) {
+            const auto &info = sintactico.semantica.pila_dimensionadas[i];
+            QString nomVar = (info.idxSimbolo >= 0 && info.idxSimbolo < static_cast<int>(sintactico.semantica.tabla_simbolos.size()))
+                               ? QString::fromStdString(sintactico.semantica.tabla_simbolos[info.idxSimbolo].nombre)
+                               : "error";
+            dimInfo = QString("%1 (dim %2, %3)")
+                          .arg(nomVar)
+                          .arg(info.dimActual)
+                          .arg(QString::fromStdString(nombreTipoDato(info.tipoElemento)));
+        }
+
         tablaPilas->setItem(row, 0, new QTableWidgetItem(oper));
         tablaPilas->setItem(row, 1, new QTableWidgetItem(opnd));
         tablaPilas->setItem(row, 2, new QTableWidgetItem(tipo));
         tablaPilas->setItem(row, 3, new QTableWidgetItem(salto));
         tablaPilas->setItem(row, 4, new QTableWidgetItem(avail));
+        tablaPilas->setItem(row, 5, new QTableWidgetItem(dimInfo));
     }
 
     bool sinErroresTexto = textoErrores.isEmpty();

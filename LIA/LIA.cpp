@@ -349,8 +349,8 @@ const std::vector<std::vector<int>> PRODUCCIONES = {
     // 21. ESTATUTOS' → EST_BREAK
     {NT_EST_BREAK},
 
-    // 22. EST_ASIG → id = EXPR ;
-    {101, AS_01, 109, NT_EXPR, AS_19, 123},
+    // 22. EST_ASIG → id AS_01 DIM2 = EXPR AS_19 ;
+    {101, AS_01, NT_DIM2, 109, NT_EXPR, AS_19, 123},
 
     // 23. EST_WRITE (output) → output ( EXPR EXPR' ) ;
     //     Nota: output es la instrucción de escritura/salida en LIA
@@ -450,8 +450,8 @@ const std::vector<std::vector<int>> PRODUCCIONES = {
     // 54. TERM' → ε
     {},
 
-    // 55. FACT → id AS_01
-    {101, AS_01},
+    // 55. FACT → id AS_01 DIM2
+    {101, AS_01, NT_DIM2},
 
     // 56. FACT → cteentera AS_01
     {102, AS_01},
@@ -502,7 +502,19 @@ const std::vector<std::vector<int>> PRODUCCIONES = {
     {124, 101, AS_ID, NT_DIM, NT_IDD_P},
 
     // 72. ID'd → ε
-    {}
+    {},
+
+    // 73. DIM2 → [ AS_DIM2_INI EXPR AS_DIM2_CALC ] DIM2'
+    {121, AS_DIM2_INI, NT_EXPR, AS_DIM2_CALC, 122, NT_DIM2_P},
+
+    // 74. DIM2 → ε
+    {},
+
+    // 75. DIM2' → [ AS_DIM2_SIG EXPR AS_DIM2_CALC ] DIM2'
+    {121, AS_DIM2_SIG, NT_EXPR, AS_DIM2_CALC, 122, NT_DIM2_P},
+
+    // 76. DIM2' → AS_DIM2_FIN
+    {AS_DIM2_FIN}
 };
 
 // ── Mapeo de TokenType → columna de la tabla predictiva ──
@@ -529,7 +541,8 @@ int tokenAColumna(int tipo) {
         case 109: return 36;  case 119: return 37;  case 120: return 38;
         case 129: return 39;  case 130: return 40;  case 124: return 41;
         case 123: return 42;  case 131: return 43;  case 149: return 44;
-        case 121: return COL_CORCHETE_ABRE;   // '['  (solo NT_DIM lo usa)
+        case 121: return COL_CORCHETE_ABRE;   // '['
+        case 122: return COL_CORCHETE_CIERRA; // ']' 
         default:  return -1;
     }
 }
@@ -541,7 +554,7 @@ int ntAFila(int nt) { return nt - 201; }
 // -1 = error
 // Filas: 0=PROGRAM … 30=OPREL  (misma posición que NT_x - 201)
 // Columnas: 0 a 44 según tokenAColumna()
-const int TABLA[33][46] = {
+const int TABLA[35][47] = {
     // PROGRAM (0)
     { 1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1},
     // DECLARA (1)
@@ -579,11 +592,11 @@ const int TABLA[33][46] = {
     // EXPR (17)
     {-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,34,34,34,34,34,34,-1,34,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,34,-1,34,-1,-1,-1,-1,-1,-1,-1},
     // EXPR'' (18)
-    {-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,35,-1,-1,-1,36,-1,-1,36,36,-1,-1},
+    {-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,35,-1,-1,-1,36,-1,-1,36,36,-1,-1,-1,36},
     // EXPR2 (19)
     {-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,37,37,37,37,37,37,-1,37,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,37,-1,37,-1,-1,-1,-1,-1,-1,-1},
     // EXPR2' (20)
-    {-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,38,39,-1,-1,-1,39,-1,-1,39,39,-1,-1},
+    {-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,38,39,-1,-1,-1,39,-1,-1,39,39,-1,-1,-1,39},
     // EXPR3 (21)
     {-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,40,40,40,40,40,40,-1,40,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,40,-1,40,-1,-1,-1,-1,-1,-1,-1},
     // EXPR3' (22)
@@ -591,15 +604,15 @@ const int TABLA[33][46] = {
     // EXPR4 (23)
     {-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,43,43,43,43,43,43,-1,43,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,43,-1,-1,-1,-1,-1,-1,-1},
     // EXPR4' (24)
-    {-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,44,44,44,44,44,44,45,45,-1,-1,-1,45,-1,-1,45,45,-1,-1},
+    {-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,44,44,44,44,44,44,45,45,-1,-1,-1,45,-1,-1,45,45,-1,-1,-1,45},
     // EXPR5 (25)
     {-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,46,46,46,46,46,46,-1,46,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,46,-1,-1,-1,-1,-1,-1,-1},
     // EXPR5' (26)
-    {-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,47,48,-1,-1,-1,49,49,49,49,49,49,49,49,-1,-1,-1,49,-1,-1,49,49,-1,-1},
+    {-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,47,48,-1,-1,-1,49,49,49,49,49,49,49,49,-1,-1,-1,49,-1,-1,49,49,-1,-1,-1,49},
     // TERM (27)
     {-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,50,50,50,50,50,50,-1,50,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,50,-1,-1,-1,-1,-1,-1,-1},
     // TERM' (28)
-    {-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,54,54,51,52,53,54,54,54,54,54,54,54,54,-1,-1,-1,54,-1,-1,54,54,-1,-1},
+    {-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,54,54,51,52,53,54,54,54,54,54,54,54,54,-1,-1,-1,54,-1,-1,54,54,-1,-1,-1,54},
     // FACT (29)
     {-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,55,56,57,58,59,60,-1,68,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,61,-1,-1,-1,-1,-1,-1,-1},
     // OPREL (30)
@@ -607,7 +620,11 @@ const int TABLA[33][46] = {
     // DIM (31): '[' → 69 | ',' → 70 | ':' → 70
     {-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1, 70,-1,70,-1, 69},
     // ID'd (32): ',' → 71 | ':' → 72
-    {-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1, 71,-1,72,-1,-1}
+    {-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1, 71,-1,72,-1,-1},
+    // DIM2 (33): '[' → 73 | ε (74) con FOLLOW(FACT) ∪ {'='}
+    {-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1, -1,-1,74,74,74,74,74,74,74,74,74,74,74,74,74,-1,74,-1,74,-1,-1,74,74,-1,-1,73,74},
+    // DIM2' (34): '[' → 75 | ε → 76 (AS_DIM2_FIN)
+    {-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1, -1,-1,76,76,76,76,76, 76,76,76,76,76,76,76,76, -1,76,-1,76,-1,-1,76,76,-1,-1,75,76}              
 };
 
 // ── Nombre legible de un símbolo (para mensajes de error útiles) ──
@@ -670,6 +687,8 @@ std::string nombreSimbolo(int s) {
         case NT_OPREL:       return "OPREL";
         case NT_DIM:         return "DIM";
         case NT_IDD_P:       return "ID'd";
+        case NT_DIM2:        return "DIM2";
+        case NT_DIM2_P:      return "DIM2'";
         case AS_01:          return "AS_01";
         case AS_02:          return "AS_02";
         case AS_03:          return "AS_03";
@@ -703,10 +722,15 @@ std::string nombreSimbolo(int s) {
         case AS_32:          return "AS_32";
         case AS_33:          return "AS_33";
         case AS_34:          return "AS_34";
+        case AS_DIM2_INI:    return "AS_DIM2_INI";
+        case AS_DIM2_CALC:   return "AS_DIM2_CALC";
+        case AS_DIM2_SIG:    return "AS_DIM2_SIG";
+        case AS_DIM2_FIN:    return "AS_DIM2_FIN";
         case AS_DECL_INI:    return "AS_DECL_INI";
         case AS_ID:          return "AS_ID";
         case AS_TIPO:        return "AS_TIPO";
         case OP_NEG:         return "NEG";
+        case OP_VER:         return "VER";
         case OP_FONDO_FALSO: return "(";
         case SIMBOLO_EOF:    return "$";
         default: return "?(" + std::to_string(s) + ")";
@@ -726,6 +750,7 @@ void reiniciarEstadoSemantico(EstadoSemantico& e)
     e.pila_tipos.clear();
     e.pila_saltos.clear();
     e.pila_avails.clear();
+    e.pila_dimensionadas.clear();
     e.contadorTemporales = 0;
 
     // Limpieza de tablas e índices
@@ -1190,6 +1215,9 @@ std::string traducirOperando(const EstadoSemantico& e, int direccion)
     if (direccion == DIR_NINGUNA)
         return "--";
 
+    if (direccion <= -BASE_TEMP)
+        return "(" + nombreTemporal(-direccion - BASE_TEMP) + ")";
+
     if (direccion >= BASE_TEMP)
         return nombreTemporal(direccion - BASE_TEMP);
 
@@ -1219,9 +1247,11 @@ std::string traducirDestinoSalto(int destino)
 // Regresa al Avail un operando si era temporal
 static void liberarSiTemporal(EstadoSemantico& e, const Operando& op)
 {
-    if (op.clase == CLASE_TEMPORAL && op.direccion > BASE_TEMP) {
+    if (op.clase != CLASE_TEMPORAL) return;
+    if (op.direccion > BASE_TEMP)                 // temporal directo  Tn
         regresarTemporal(e, op.direccion - BASE_TEMP);
-    }
+    else if (op.direccion <= -BASE_TEMP)          // temporal indirecto (Tn)
+        regresarTemporal(e, -op.direccion - BASE_TEMP);
 }
 
 // Función unificada para operaciones binarias (Acciones 8, 10, 12, 16, 18)
@@ -1585,13 +1615,14 @@ void AnalizadorSintactico::accion_19()
 
     } else if (asignacionCompatible(tipoDestino, tipoRes)) {
         generarCuadruplo(semantica, asigna, res.direccion, DIR_NINGUNA, destino.direccion);
-    } else {
+        } else {
         marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
                              "Tipos incompatibles: no se puede asignar " + nombreTipoDato(tipoRes) +
                              " a '" + destino.nombre + "' (" + nombreTipoDato(tipoDestino) + ")");
     }
 
     liberarSiTemporal(semantica, res);
+    liberarSiTemporal(semantica, destino); 
 }
 
 //----------------------------------------ACCION PARA ESTATUTO WRITE/OUTPUT------------------------------------------------
@@ -1757,6 +1788,208 @@ void AnalizadorSintactico::accion_34()
     idxPendienteActual = -1;                     // esta variable ya quedó cerrada
 }
 
+//----------------------------------------ACCIONES PARA ACCESO A VARIABLES DIMENSIONADAS------------------------------------------------
+
+// Índice en tabla_simbolos del símbolo cuya dirección base es 'dir' (-1 si no existe)
+static int buscarSimboloPorDireccion(const EstadoSemantico& e, int dir)
+{
+    if (dir < BASE_VAR) return -1;
+    for (size_t i = 0; i < e.tabla_simbolos.size(); ++i)
+        if (e.tabla_simbolos[i].direccion == dir) return static_cast<int>(i);
+    return -1;
+}
+
+// Pide un temporal y lo devuelve como Operando directo (Tn)
+static Operando nuevoTemporalOperando(EstadoSemantico& e)
+{
+    int n = obtenerTemporal(e);
+    return {nombreTemporal(n), BASE_TEMP + n, CLASE_TEMPORAL};
+}
+
+// AS_DIM2_INI: primer '[' → saca la variable y abre el contexto de índices
+void AnalizadorSintactico::accion_dim2_ini()
+{
+    if (semantica.pila_operandos.empty() || semantica.pila_tipos.empty()) {
+        marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
+                             "Error semántico interno: pilas vacías al iniciar índices (AS_DIM2_INI)");
+        semantica.pila_dimensionadas.push_back({-1, -1, 1, TIPO_ERROR, false});   // centinela: mantiene balance
+        empujarOperador(semantica, OP_FONDO_FALSO);
+        return;
+    }
+
+    Operando var;
+    sacarOperando(semantica, var);
+    int tipo = 0;
+    sacarTipo(semantica, tipo);
+
+    int idxSim  = buscarSimboloPorDireccion(semantica, var.direccion);  // -1 si hubo error previo
+    int idxNodo = -1;
+
+    if (idxSim != -1) {
+        const Simbolo& s = semantica.tabla_simbolos[idxSim];
+        if (s.apuntadorDim == -1) {
+            marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
+                                 "la variable '" + s.nombre + "' no es dimensionada y no admite índices");
+            idxSim = -1;
+        } else {
+            idxNodo = s.apuntadorDim;
+        }
+    }
+
+    semantica.pila_dimensionadas.push_back({idxSim, idxNodo, 1, tipo, false});
+    empujarOperador(semantica, OP_FONDO_FALSO);   // aísla los operadores de la expresión del índice
+}
+
+// AS_DIM2_CALC: tras cada EXPR de índice → VER, multiplicación por m_k y suma al acumulado
+void AnalizadorSintactico::accion_dim2_calc()
+{
+    if (semantica.pila_operandos.empty() || semantica.pila_tipos.empty() ||
+        semantica.pila_dimensionadas.empty()) {
+        marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
+                             "Error semántico interno: pilas vacías en índice (AS_DIM2_CALC)");
+        return;
+    }
+
+    int tipoIdx = 0;
+    sacarTipo(semantica, tipoIdx);
+    Operando idx;
+    sacarOperando(semantica, idx);
+
+    InfoDimAcceso& info = semantica.pila_dimensionadas.back();
+
+    if (info.idxSimbolo == -1) {                 
+        liberarSiTemporal(semantica, idx);
+        return;
+    }
+    if (info.idxNodoActual == -1) {              // más índices que dimensiones
+        if (!info.excedidoReportado) {
+            marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
+                                 "demasiados índices para '" +
+                                 semantica.tabla_simbolos[info.idxSimbolo].nombre + "'");
+            info.excedidoReportado = true;
+        }
+        liberarSiTemporal(semantica, idx);
+        return;
+    }
+
+    const NodoDim nodo = semantica.tabla_dim[info.idxNodoActual];
+
+    // 1) Verificación de límites [0, dim-1]
+    if (tipoIdx == TIPO_INT) {
+        int dir0  = insertarConstante(semantica, "0", TIPO_INT);
+        int dirLs = insertarConstante(semantica, std::to_string(nodo.dim - 1), TIPO_INT);
+        generarCuadruplo(semantica, OP_VER, idx.direccion, dir0, dirLs);
+    } else if (tipoIdx != TIPO_ERROR) {
+        marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
+                             "el índice debe ser entero, no " + nombreTipoDato(tipoIdx));
+    }
+
+    // 2) DIM < n → idx * m_k
+    if (nodo.sig != -1) {
+        int dirM = insertarConstante(semantica, std::to_string(nodo.m), TIPO_INT);
+        Operando T = nuevoTemporalOperando(semantica);
+        generarCuadruplo(semantica, multiplicacion, idx.direccion, dirM, T.direccion);
+        liberarSiTemporal(semantica, idx);
+        idx = T;
+    }
+
+    // 3) DIM > 1 → acumulado + idx
+    if (info.dimActual > 1) {
+        int tipoAcum = 0;
+        sacarTipo(semantica, tipoAcum);
+        Operando acum;
+        sacarOperando(semantica, acum);
+
+        Operando T = nuevoTemporalOperando(semantica);   // se pide ANTES de liberar: T != acum
+        generarCuadruplo(semantica, suma, acum.direccion, idx.direccion, T.direccion);
+        liberarSiTemporal(semantica, acum);
+        liberarSiTemporal(semantica, idx);
+        idx = T;
+    }
+
+    empujarTipo(semantica, TIPO_INT);
+    empujarOperando(semantica, idx);
+}
+
+// AS_DIM2_SIG: '[' adicional → avanza de dimensión (sin otro fondo falso)
+void AnalizadorSintactico::accion_dim2_sig()
+{
+    if (semantica.pila_dimensionadas.empty()) {
+        marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
+                             "Error semántico interno: pila_dimensionadas vacía (AS_DIM2_SIG)");
+        return;
+    }
+    InfoDimAcceso& info = semantica.pila_dimensionadas.back();
+    info.dimActual++;
+    if (info.idxNodoActual != -1)
+        info.idxNodoActual = semantica.tabla_dim[info.idxNodoActual].sig;   // -1 si ya no hay más
+}
+
+// AS_DIM2_FIN: cierre del acceso → dirección efectiva = acumulado + base (K = 0)
+void AnalizadorSintactico::accion_dim2_fin()
+{
+    if (semantica.pila_dimensionadas.empty()) {
+        marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
+                             "Error semántico interno: pila_dimensionadas vacía (AS_DIM2_FIN)");
+        return;
+    }
+    InfoDimAcceso info = semantica.pila_dimensionadas.back();
+    semantica.pila_dimensionadas.pop_back();
+
+    if (!semantica.pila_operadores.empty() && semantica.pila_operadores.back() == OP_FONDO_FALSO) {
+        int opDesc = 0;
+        sacarOperador(semantica, opDesc);
+    } else {
+        marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
+                             "Error semántico interno: no se encontró fondo falso en índices");
+    }
+
+    const Operando operandoError = {"?", DIR_NINGUNA, CLASE_VARIABLE};
+
+    if (info.idxSimbolo == -1) {                 // error previo: se propaga sin mensaje
+        empujarTipo(semantica, TIPO_ERROR);
+        empujarOperando(semantica, operandoError);
+        return;
+    }
+
+    if (semantica.pila_operandos.empty() || semantica.pila_tipos.empty()) {
+        marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
+                             "Error semántico interno: pilas vacías (AS_DIM2_FIN)");
+        empujarTipo(semantica, TIPO_ERROR);
+        empujarOperando(semantica, operandoError);
+        return;
+    }
+
+    int tipoAcum = 0;
+    sacarTipo(semantica, tipoAcum);
+    Operando acum;
+    sacarOperando(semantica, acum);
+
+    bool faltan = (info.idxNodoActual != -1 &&
+                   semantica.tabla_dim[info.idxNodoActual].sig != -1);
+
+    if (info.idxNodoActual == -1 || faltan) {
+        // "demasiados índices" ya se reportó en CALC; "faltan índices" se reporta aquí
+        if (faltan)
+            marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
+                                 "faltan índices para '" +
+                                 semantica.tabla_simbolos[info.idxSimbolo].nombre + "'");
+        liberarSiTemporal(semantica, acum);
+        empujarTipo(semantica, TIPO_ERROR);
+        empujarOperando(semantica, operandoError);
+        return;
+    }
+
+    int n = obtenerTemporal(semantica);          // se pide ANTES de liberar acum
+    int dirTemp = BASE_TEMP + n;
+    generarCuadruplo(semantica, suma, acum.direccion,
+                     semantica.tabla_simbolos[info.idxSimbolo].direccion, dirTemp);
+    liberarSiTemporal(semantica, acum);
+
+    empujarTipo(semantica, info.tipoElemento);
+    empujarOperando(semantica, {"(" + nombreTemporal(n) + ")", -dirTemp, CLASE_TEMPORAL});  // -T
+}
+
 // Despachador de acciones semánticas integradas en el flujo LL(1)
 void AnalizadorSintactico::ejecutarAccion(int accion)
 {
@@ -1825,15 +2058,22 @@ void AnalizadorSintactico::ejecutarAccion(int accion)
         case AS_01: {
             if (ultimoConsumido.tipo == identificador) {
                 int idx = buscarSimbolo(semantica, ultimoConsumido.lexema);
-                if (idx != -1) {
-                    const Simbolo& s = semantica.tabla_simbolos[idx];
-                    empujarOperando(semantica, {ultimoConsumido.lexema, s.direccion, CLASE_VARIABLE});
-                    empujarTipo(semantica, s.tipo);
-                } else {
+                if (idx == -1) {
                     marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
-                                        "variable no declarada: " + ultimoConsumido.lexema);
+                                         "variable no declarada: " + ultimoConsumido.lexema);
                     empujarOperando(semantica, {ultimoConsumido.lexema, DIR_NINGUNA, CLASE_VARIABLE});
                     empujarTipo(semantica, TIPO_ERROR);
+                } else {
+                    const Simbolo& s = semantica.tabla_simbolos[idx];
+                    if (s.apuntadorDim != -1 && preanalisis.tipo != corchete_abre) {
+                        marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
+                                             "variable dimensionada requiere índices: " + s.nombre);
+                        empujarOperando(semantica, {s.nombre, DIR_NINGUNA, CLASE_VARIABLE});
+                        empujarTipo(semantica, TIPO_ERROR);
+                    } else {
+                        empujarOperando(semantica, {ultimoConsumido.lexema, s.direccion, CLASE_VARIABLE});
+                        empujarTipo(semantica, s.tipo);
+                    }
                 }
             } else {
                 int tipoCte = tipoDeToken(static_cast<int>(ultimoConsumido.tipo));
@@ -1865,6 +2105,11 @@ void AnalizadorSintactico::ejecutarAccion(int accion)
         case AS_32: accion_32(); break;
         case AS_33: accion_33(); break;
         case AS_34: accion_34(); break;
+        //Acciones para acceso a variables dimensionadas
+        case AS_DIM2_INI:  accion_dim2_ini();  break;
+        case AS_DIM2_CALC: accion_dim2_calc(); break;
+        case AS_DIM2_SIG:  accion_dim2_sig();  break;
+        case AS_DIM2_FIN:  accion_dim2_fin();  break;
 
         // Acciones 5 y 6: Fondo falso "("
         case AS_05:
@@ -2007,6 +2252,7 @@ void AnalizadorSintactico::analizar(const std::string& codigo)
     reiniciarEstadoSemantico(semantica);
 
     ultimoConsumido = {};
+    preanalisis = {};
     enDeclaracion = false;
     variablesPendientes.clear();
     idxPendienteActual = -1;
@@ -2019,7 +2265,8 @@ void AnalizadorSintactico::analizar(const std::string& codigo)
     pila.push(SIMBOLO_EOF);
     pila.push(NT_PROGRAM);
 
-    token actual = lexico.siguienteToken();
+    preanalisis = lexico.siguienteToken();              
+    token& actual = preanalisis;
 
     while (!pila.empty()) {
         int tope = pila.top();
@@ -2077,11 +2324,10 @@ void AnalizadorSintactico::analizar(const std::string& codigo)
             int col = tokenAColumna(static_cast<int>(actual.tipo));
             int prod = (col != -1) ? TABLA[fil][col] : -1;
 
-            // Las filas 0..30 solo tienen 45 columnas: su celda 45 vale 0 por defecto, no -1
             if (col == COL_CORCHETE_ABRE && fil < ntAFila(NT_DIM))
                 prod = -1;
 
-            if (prod != -1) {
+            if (prod > 0) { 
                 pila.pop();
                 const std::vector<int>& p = PRODUCCIONES[prod];
                 for (int i = (int)p.size() - 1; i >= 0; i--)

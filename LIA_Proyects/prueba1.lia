@@ -1,0 +1,27 @@
+$ Prueba 3: Control de flujo completo
+class ( test_control ) {
+    def i, j, k, acum : int;
+
+    i = 0;
+    acum = 0;
+    while ( i < 10 ) {
+        if ( i == 4 ) {
+            break;
+        else
+            acum = acum + i;
+        }
+        i = i + 1;
+    }
+
+    j = 0;
+    do
+        j = j + 2;
+    dowhile ( j < 6 );
+
+    k = 5;
+    loop {
+        k = k - 1;
+    } ( k == 2 );
+
+    output ( i, acum, j, k );
+}

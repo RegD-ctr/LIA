@@ -6,12 +6,16 @@
 #include <QMessageBox>
 #include <QTextStream>
 #include <QFile>
+#include <QFileInfo>
+#include <QInputDialog>
 #include "../LIA/LIA.h"
+#include "../LIA/LIA_VM.h"
 #include <QMenuBar>
 #include <QToolBar>
 #include <QStatusBar>
 #include <QMessageBox>
 #include <QTextCursor>
+#include <QDir>
 
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
@@ -104,11 +108,22 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
 
     layoutPilas->addWidget(tablaPilas);
 
+    // --- PESTAÑA 5: CONSOLA DE EJECUCIÓN (VM) ---
+    QWidget *tabEjecucion = new QWidget();
+    QVBoxLayout *layoutEjecucion = new QVBoxLayout(tabEjecucion);
+
+    salidaEjecucion = new QTextEdit();
+    salidaEjecucion->setReadOnly(true);
+    salidaEjecucion->setFont(QFont("Courier New", 11));
+    salidaEjecucion->setPlaceholderText("Salida del programa al ejecutar (.liac)...");
+    layoutEjecucion->addWidget(salidaEjecucion);
+
     // AGREGAR TODAS LAS PESTAÑAS AL TAB PANEL
     tabPanel->addTab(tabAnalisis, "Análisis Léxico/Sintáctico");
     tabPanel->addTab(tabSimbolosConstantes, "Tabla Símbolos/Constantes");
     tabPanel->addTab(tabCuadruplos, "Cuádruplos");
     tabPanel->addTab(tabPilas, "Pilas Semánticas");
+    tabPanel->addTab(tabEjecucion, "Consola");
 
     // -------------------------------------------------------------------------
     // SPLITTER Y LAYOUT GENERAL
@@ -124,12 +139,14 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     btnGuardar = new QPushButton("Guardar");
     btnLimpiar = new QPushButton("Limpiar");
     btnAnalizar = new QPushButton("Analizar y Traducir");
+    btnEjecutar = new QPushButton("Ejecutar");
     btnSalir = new QPushButton("Salir");
 
     // Identificadores para estilos especiales y cursor de mano
     btnAnalizar->setObjectName("btnAnalizar");
+    btnEjecutar->setObjectName("btnEjecutar");
     btnSalir->setObjectName("btnSalir");
-    for (QPushButton *btn : {btnAbrir, btnGuardar, btnLimpiar, btnAnalizar, btnSalir}) {
+    for (QPushButton *btn : {btnAbrir, btnGuardar, btnLimpiar, btnAnalizar, btnEjecutar, btnSalir}) {
         btn->setCursor(Qt::PointingHandCursor);
     }
 
@@ -138,6 +155,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     layoutBotones->addWidget(btnGuardar);
     layoutBotones->addWidget(btnLimpiar);
     layoutBotones->addWidget(btnAnalizar);
+    layoutBotones->addWidget(btnEjecutar);
     layoutBotones->addStretch();
     layoutBotones->addWidget(btnSalir);
 
@@ -150,6 +168,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     connect(btnGuardar, &QPushButton::clicked, this, &MainWindow::onGuardar);
     connect(btnLimpiar, &QPushButton::clicked, this, &MainWindow::onLimpiar);
     connect(btnAnalizar, &QPushButton::clicked, this, &MainWindow::onAnalizar);
+    connect(btnEjecutar, &QPushButton::clicked, this, &MainWindow::onEjecutar);
     connect(btnSalir, &QPushButton::clicked, this, &QWidget::close);
     
     configurarMenusYBarra();
@@ -180,13 +199,13 @@ void MainWindow::configurarMenusYBarra() {
     actSalir->setShortcut(QKeySequence::Quit);
     connect(actSalir, &QAction::triggered, this, &QWidget::close);
 
-    QAction *actAnalizar = new QAction("▶ Analizar", this);
+    QAction *actAnalizar = new QAction("Analizar", this);
     actAnalizar->setShortcut(QKeySequence(Qt::Key_F5)); // F5
     connect(actAnalizar, &QAction::triggered, this, &MainWindow::onAnalizar);
 
-    actTema = new QAction("Tema Claro", this);
-    actTema->setShortcut(QKeySequence("Ctrl+T"));
-    connect(actTema, &QAction::triggered, this, &MainWindow::onCambiarTema);
+    QAction *actEjecutar = new QAction("Ejecutar", this);
+    actEjecutar->setShortcut(QKeySequence(Qt::Key_F6));
+    connect(actEjecutar, &QAction::triggered, this, &MainWindow::onEjecutar);
 
     // --- Barra de Menús ---
     QMenu *menuArchivo = menuBar()->addMenu("&Archivo");
@@ -198,6 +217,7 @@ void MainWindow::configurarMenusYBarra() {
 
     QMenu *menuCompilar = menuBar()->addMenu("&Compilar");
     menuCompilar->addAction(actAnalizar);
+    menuCompilar->addAction(actEjecutar);
 
     QMenu *menuVer = menuBar()->addMenu("&Ver");
     menuVer->addAction(actTema);
@@ -222,6 +242,8 @@ void MainWindow::actualizarPosicionCursor() {
 
 void MainWindow::onNuevo() {
     editorCodigo->clear();
+    rutaArchivoActual.clear();
+    rutaUltimoLIAC.clear();
     lblArchivo->setText("Sin título.lia");
     lblEstado->setText("  Listo  ");
     lblEstado->setStyleSheet("");
@@ -336,11 +358,21 @@ void MainWindow::aplicarTema(bool oscuro) {
     }
 }
 
+QString MainWindow::obtenerCarpetaProyectos()
+{
+    QString ruta = "C:/dev/LIA/LIA_Proyects";
+    QDir dir(ruta);
+    if (!dir.exists()) {
+        dir.mkpath(".");
+    }
+    return ruta;
+}
+
 void MainWindow::onAbrir() {
     QString archivo = QFileDialog::getOpenFileName(
         this,
         "Abrir archivo LIA",
-        "",
+        obtenerCarpetaProyectos(),
         "Archivos LIA (*.lia);;Archivos de texto (*.txt);;Todos (*)"
     );
     if (!archivo.isEmpty()) {
@@ -349,19 +381,25 @@ void MainWindow::onAbrir() {
             QTextStream in(&file);
             editorCodigo->setPlainText(in.readAll());
             file.close();
+            rutaArchivoActual = archivo;
+            lblArchivo->setText(QFileInfo(archivo).fileName());
         }
     }
 }
 
 void MainWindow::onGuardar() {
+    QString rutaSugerida = rutaArchivoActual.isEmpty()
+                               ? obtenerCarpetaProyectos() + "/programa.lia"
+                               : rutaArchivoActual;
+
     QString archivo = QFileDialog::getSaveFileName(
         this,
         "Guardar archivo LIA",
-        "programa.lia",
+        rutaSugerida,
         "Archivos LIA (*.lia);;Archivos de texto (*.txt);;Todos (*)"
     );
     if (!archivo.isEmpty()) {
-        if (!archivo.endsWith(".lia", Qt::CaseInsensitive) && 
+        if (!archivo.endsWith(".lia", Qt::CaseInsensitive) &&
             !archivo.endsWith(".txt", Qt::CaseInsensitive)) {
             archivo += ".lia";
         }
@@ -371,6 +409,8 @@ void MainWindow::onGuardar() {
             QTextStream out(&file);
             out << editorCodigo->toPlainText();
             file.close();
+            rutaArchivoActual = archivo;
+            lblArchivo->setText(QFileInfo(archivo).fileName());
         }
     }
 }
@@ -381,6 +421,8 @@ void MainWindow::onLimpiar() {
     salidaTokens->clear();
     salidaSintaxis->clear();
     salidaErrores->clear();
+    salidaEjecucion->clear();
+    rutaUltimoLIAC.clear();
 
     tablaSimbolos->setRowCount(0);
     tablaConstantes->setRowCount(0);
@@ -687,15 +729,33 @@ void MainWindow::onAnalizar()
     bool sinErroresSemanticos = sintactico.exitosoSemantico;
 
     if (sinErroresTexto && sintactico.exitoso && sinErroresSemanticos) {
-        lblEstado->setText("   Compilación exitosa  ");
-        lblEstado->setStyleSheet("background-color: #2E7D32; color: white; font-weight: bold; border-radius: 3px;");
+        QString carpetaProyectos = obtenerCarpetaProyectos();
+        QString nombreBase = rutaArchivoActual.isEmpty()
+                                 ? "salida"
+                                 : QFileInfo(rutaArchivoActual).completeBaseName();
+        QString rutaLIAC = carpetaProyectos + "/" + nombreBase + ".liac";
+
+        if (generarArchivoLIAC(sintactico.semantica, rutaLIAC.toLocal8Bit().toStdString())) {
+            rutaUltimoLIAC = rutaLIAC;
+            salidaSintaxis->append("\nArchivo objeto generado: " + rutaLIAC);
+            lblEstado->setText("   Compilación exitosa (.liac generado)  ");
+            lblEstado->setStyleSheet("background-color: #2E7D32; color: white; font-weight: bold; border-radius: 3px;");
+        } else {
+            rutaUltimoLIAC.clear();
+            salidaErrores->append("Error al escribir el archivo objeto: " + rutaLIAC);
+            lblEstado->setText("   Error al generar .liac  ");
+            lblEstado->setStyleSheet("background-color: #C62828; color: white; font-weight: bold; border-radius: 3px;");
+        }
     } else if (!sintactico.exitoso) {
+        rutaUltimoLIAC.clear();
         lblEstado->setText("   Error sintáctico  ");
         lblEstado->setStyleSheet("background-color: #C62828; color: white; font-weight: bold; border-radius: 3px;");
     } else if (!sinErroresSemanticos) {
+        rutaUltimoLIAC.clear();
         lblEstado->setText("   Errores semánticos  ");
         lblEstado->setStyleSheet("background-color: #EF6C00; color: white; font-weight: bold; border-radius: 3px;");
     } else {
+        rutaUltimoLIAC.clear();
         lblEstado->setText("   Errores léxicos  ");
         lblEstado->setStyleSheet("background-color: #C62828; color: white; font-weight: bold; border-radius: 3px;");
     }
@@ -732,5 +792,59 @@ void MainWindow::actualizarTablaCuadruplos()
         tablaCuadruplos->setItem(row, 2, new QTableWidgetItem(txtOp1));
         tablaCuadruplos->setItem(row, 3, new QTableWidgetItem(txtOp2));
         tablaCuadruplos->setItem(row, 4, new QTableWidgetItem(txtRes));
+    }
+}
+
+void MainWindow::onEjecutar()
+{
+    // Compilar primero si aún no hay .liac generado
+    if (rutaUltimoLIAC.isEmpty()) {
+        onAnalizar();
+        if (rutaUltimoLIAC.isEmpty()) {
+            QMessageBox::warning(this, "Ejecución LIA",
+                                 "Corrige los errores de compilación antes de ejecutar.");
+            return;
+        }
+    }
+
+    salidaEjecucion->clear();
+    tabPanel->setCurrentIndex(4);
+
+    MaquinaVirtualLIA vm;
+    std::string error;
+
+    if (!vm.cargarLIAC(rutaUltimoLIAC.toLocal8Bit().toStdString(), error)) {
+        salidaEjecucion->setText("Error al cargar .liac:\n" + QString::fromStdString(error));
+        lblEstado->setText("   Error al cargar .liac  ");
+        lblEstado->setStyleSheet("background-color: #C62828; color: white; font-weight: bold; border-radius: 3px;");
+        return;
+    }
+
+    vm.onOutput = [this](const std::string& texto) {
+        salidaEjecucion->moveCursor(QTextCursor::End);
+        salidaEjecucion->insertPlainText(QString::fromStdString(texto));
+    };
+
+    vm.onInput = [this](const std::string& nombreVar, int tipo, std::string& entrada) -> bool {
+        bool ok = false;
+        QString prompt = QString("Ingresa valor para '%1' (%2):")
+                             .arg(QString::fromStdString(nombreVar))
+                             .arg(QString::fromStdString(nombreTipoDato(tipo)));
+        QString valor = QInputDialog::getText(this, "Input LIA", prompt, QLineEdit::Normal, "", &ok);
+        if (!ok) return false;
+        entrada = valor.toStdString();
+        salidaEjecucion->moveCursor(QTextCursor::End);
+        salidaEjecucion->insertPlainText("> " + QString::fromStdString(nombreVar) + " = " + valor + "\n");
+        return true;
+    };
+
+    if (vm.ejecutar(error)) {
+        salidaEjecucion->append("\n--- Programa finalizado correctamente ---");
+        lblEstado->setText("   Ejecución exitosa  ");
+        lblEstado->setStyleSheet("background-color: #2E7D32; color: white; font-weight: bold; border-radius: 3px;");
+    } else {
+        salidaEjecucion->append("\n--- ERROR DE EJECUCIÓN ---\n" + QString::fromStdString(error));
+        lblEstado->setText("   Error en ejecución  ");
+        lblEstado->setStyleSheet("background-color: #C62828; color: white; font-weight: bold; border-radius: 3px;");
     }
 }

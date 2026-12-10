@@ -24,6 +24,7 @@ private slots:
     void onGuardar();
     void onLimpiar();
     void onAnalizar();
+    void onEjecutar();
     void onNuevo();
     void onCambiarTema();
     void actualizarPosicionCursor();
@@ -53,11 +54,17 @@ private:
     //Pestaña 5: tabla de dimensiones
     QTableWidget *tablaDim;
 
+    // Pestaña 5: Consola de Ejecución (VM)
+    QTextEdit *salidaEjecucion;
+
+    QString obtenerCarpetaProyectos();
+
     // Botones de la interfaz
     QPushButton *btnAbrir;
     QPushButton *btnGuardar;
     QPushButton *btnLimpiar;
     QPushButton *btnAnalizar;
+    QPushButton *btnEjecutar;
     QPushButton *btnSalir;
 
     QLabel *lblArchivo;
@@ -67,6 +74,8 @@ private:
     QCheckBox *chkModoNumerico;
     EstadoSemantico ultimoEstado;
     bool temaOscuro = true;
+    QString rutaArchivoActual;
+    QString rutaUltimoLIAC;
 
     void actualizarTablaCuadruplos();
     void configurarMenusYBarra();

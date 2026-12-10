@@ -1,0 +1,36 @@
+class ( pruebaCompilador ) {
+    def a, b, contador : int;
+    def resultado, ajuste : float;
+    def valido : bool;
+
+    input ( a );
+    b = 4;
+    contador = 0;
+    ajuste = -2.5;
+    resultado = ( a + b * 2 ) + ajuste;
+    valido = a >= b && contador == 0;
+
+    if ( valido ) {
+        output ( resultado );
+    else
+        resultado = a;
+        output ( a, resultado );
+    }
+
+    while ( contador < 5 ) {
+        contador = contador + 1;
+        if ( contador == 3 ) {
+            break;
+        }
+    }
+
+    do
+        b = b - 1;
+    dowhile ( b > 0 );
+
+    loop {
+        contador = contador - 1;
+    } ( contador == 0 );
+
+    output ( a, b, contador, resultado );
+}

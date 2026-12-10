@@ -354,7 +354,7 @@ const std::vector<std::vector<int>> PRODUCCIONES = {
 
     // 23. EST_WRITE (output) → output ( EXPR EXPR' ) ;
     //     Nota: output es la instrucción de escritura/salida en LIA
-    {144, 119, NT_EXPR, AS_20, NT_EXPR_P, 120, 123},
+    {144, 119, NT_EXPR, AS_20, NT_EXPR_P, 120, AS_OUT_NL,123},
 
     // 24. EXPR' → , EXPR EXPR'
        {124, NT_EXPR, AS_20, NT_EXPR_P},
@@ -944,6 +944,7 @@ std::string nombreOperador(int codigo)
         case OP_OUT:         return "out";
         case OP_NEG:         return "NEG";
         case OP_VER:         return "VER";
+        case OP_NL:  return "nl";
         case OP_FONDO_FALSO: return "(";
         default:             return "?";
     }
@@ -1243,6 +1244,42 @@ std::string traducirDestinoSalto(int destino)
     if (destino == SALTO_PENDIENTE) return "PENDIENTE";
     if (destino == DIR_NINGUNA)     return "--";
     return std::to_string(destino);
+}
+
+// ── Exportador de código objeto (.liac) ──
+bool generarArchivoLIAC(const EstadoSemantico& e, const std::string& rutaArchivo)
+{
+    std::ofstream out(rutaArchivo);
+    if (!out.is_open())
+        return false;
+
+    int totalCeldasVars = e.siguienteDirVar - BASE_VAR;
+    int totalCtes       = static_cast<int>(e.tabla_constantes.size());
+    int totalTemps      = e.contadorTemporales;
+    int totalCuads      = static_cast<int>(e.tabla_cuadruplos.size());
+
+    out << "LIAC 1\n";
+    out << "MEM " << totalCeldasVars << ' ' << totalCtes << ' '
+        << totalTemps << ' ' << totalCuads << '\n';
+
+    out << "VARS " << e.tabla_simbolos.size() << '\n';
+    for (const Simbolo& s : e.tabla_simbolos) {
+        out << s.direccion << ' ' << s.tipo << ' '
+            << s.tamTotal  << ' ' << s.nombre << '\n';
+    }
+
+    out << "CTES " << e.tabla_constantes.size() << '\n';
+    for (const Constante& c : e.tabla_constantes) {
+        out << c.direccion << ' ' << c.tipo << ' ' << c.valor << '\n';
+    }
+
+    out << "CUADRUPLOS " << e.tabla_cuadruplos.size() << '\n';
+    for (const Cuadruplo& q : e.tabla_cuadruplos) {
+        out << q.oper << ' ' << q.op1 << ' '
+            << q.op2  << ' ' << q.resultado << '\n';
+    }
+
+    return out.good();
 }
 
 // Regresa al Avail un operando si era temporal
@@ -1983,8 +2020,10 @@ void AnalizadorSintactico::accion_dim2_fin()
 
     int n = obtenerTemporal(semantica);          // se pide ANTES de liberar acum
     int dirTemp = BASE_TEMP + n;
-    generarCuadruplo(semantica, suma, acum.direccion,
-                     semantica.tabla_simbolos[info.idxSimbolo].direccion, dirTemp);
+    int dirBaseCte = insertarConstante(semantica,
+                                       std::to_string(semantica.tabla_simbolos[info.idxSimbolo].direccion),
+                                       TIPO_INT);
+    generarCuadruplo(semantica, suma, acum.direccion, dirBaseCte, dirTemp);
     liberarSiTemporal(semantica, acum);
 
     empujarTipo(semantica, info.tipoElemento);
@@ -2232,6 +2271,10 @@ void AnalizadorSintactico::ejecutarAccion(int accion)
             if (!semantica.pila_operadores.empty() && semantica.pila_operadores.back() == op_or) {
                 aplicarOperacionBinaria(true);
             }
+            break;
+        
+        case AS_OUT_NL:
+            generarCuadruplo(semantica, OP_NL, DIR_NINGUNA, DIR_NINGUNA, DIR_NINGUNA);
             break;
 
         default:

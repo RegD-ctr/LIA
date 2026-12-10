@@ -171,10 +171,11 @@ const int AS_DIM2_INI  = 338; // acceso: primer '[' (saca la variable, abre cont
 const int AS_DIM2_CALC = 339; // acceso: tras cada EXPR de índice (VER, *, +)
 const int AS_DIM2_SIG  = 340; // acceso: '[' adicional (avanza de dimensión)
 const int AS_DIM2_FIN  = 341; // acceso: cierre (suma base, deja -T)
+const int AS_OUT_NL = 342; 
 
 // Última acción semántica válida (auxiliar para el control de la pila sintactica)
 //(se actualiza cada que se agregue una accion semantica nueva)
-const int AS_ULTIMA = 341;
+const int AS_ULTIMA = 342;
 
 // Auxiliares de tabla de símbolos
 const int AS_DECL_INI = 321;
@@ -212,7 +213,8 @@ const int TIPO_BOOL = 6;
 // Los operadores estándar usan su valor de TokenType (suma=105, resta=106, etc.)
 // ─────────────────────────────────────────────────────────────────────────────
 const int OP_NEG = 155;         // Negación aritmética unaria
-const int OP_VER=156;        // Verificación de limites (VER, idx, 0, dim-1)
+const int OP_VER   = 156; // Verificación de límites de arreglos
+const int OP_NL    = 157; // Salto de línea al final de output
 const int OP_GOTO = 150;        // Salto incondicional
 const int OP_GOTOF = 151;       // Salto en falso
 const int OP_GOTOV = 152;       // Salto en verdadero
@@ -495,5 +497,8 @@ bool rellenarCuadruplo(EstadoSemantico &e, int indiceCuadruplo, int destino);
 bool esOperadorSalto(int codigo);
 std::string traducirOperando(const EstadoSemantico &e, int direccion);
 std::string traducirDestinoSalto(int destino);
+
+// Generación de código objeto (.liac)
+bool generarArchivoLIAC(const EstadoSemantico &e, const std::string &rutaArchivo);
 
 #endif // LIA_H

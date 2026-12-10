@@ -12,6 +12,7 @@
 #include <cctype>
 #include <unordered_map>
 #include <fstream>
+#include <climits>
 #include "LIA.h"
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -294,8 +295,8 @@ const std::vector<std::vector<int>> PRODUCCIONES = {
     // 3.  DECLARA → ε
     {},
 
-    // 4.  DECLARA' → def AS_DECL_INI id AS_ID ID' : TIPO AS_TIPO ;
-    {145, AS_DECL_INI, 101, AS_ID, NT_ID_P, 131, NT_TIPO, AS_TIPO, 123},
+    // 4.  DECLARA' → def AS_DECL_INI id AS_ID DIM ID'd : TIPO AS_TIPO ;
+    {145, AS_DECL_INI, 101, AS_ID, NT_DIM, NT_IDD_P, 131, NT_TIPO, AS_TIPO, 123},
 
     // 5.  ID' → , id AS_ID ID'
     {124, 101, AS_ID, NT_ID_P},
@@ -489,7 +490,19 @@ const std::vector<std::vector<int>> PRODUCCIONES = {
     {114, AS_11},
 
     // 68. FACT → - AS_02 FACT AS_03
-    {106, AS_02, NT_FACT, AS_03} 
+    {106, AS_02, NT_FACT, AS_03},
+
+    // 69. DIM → [ AS_32 cte_entera AS_33 ] DIM
+    {121, AS_32, 102, AS_33, 122, NT_DIM},
+
+    // 70. DIM → ε  (cierre de dimensiones: AS_34 calcula tamTotal y m_k)
+    {AS_34},
+
+    // 71. ID'd → , id AS_ID DIM ID'd
+    {124, 101, AS_ID, NT_DIM, NT_IDD_P},
+
+    // 72. ID'd → ε
+    {}
 };
 
 // ── Mapeo de TokenType → columna de la tabla predictiva ──
@@ -516,6 +529,7 @@ int tokenAColumna(int tipo) {
         case 109: return 36;  case 119: return 37;  case 120: return 38;
         case 129: return 39;  case 130: return 40;  case 124: return 41;
         case 123: return 42;  case 131: return 43;  case 149: return 44;
+        case 121: return COL_CORCHETE_ABRE;   // '['  (solo NT_DIM lo usa)
         default:  return -1;
     }
 }
@@ -527,7 +541,7 @@ int ntAFila(int nt) { return nt - 201; }
 // -1 = error
 // Filas: 0=PROGRAM … 30=OPREL  (misma posición que NT_x - 201)
 // Columnas: 0 a 44 según tokenAColumna()
-const int TABLA[31][45] = {
+const int TABLA[33][46] = {
     // PROGRAM (0)
     { 1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1},
     // DECLARA (1)
@@ -589,7 +603,12 @@ const int TABLA[31][45] = {
     // FACT (29)
     {-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,55,56,57,58,59,60,-1,68,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,61,-1,-1,-1,-1,-1,-1,-1},
     // OPREL (30)
-    {-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,62,63,64,65,66,67,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1}};
+    {-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,62,63,64,65,66,67,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1},
+    // DIM (31): '[' → 69 | ',' → 70 | ':' → 70
+    {-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1, 70,-1,70,-1, 69},
+    // ID'd (32): ',' → 71 | ':' → 72
+    {-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1, 71,-1,72,-1,-1}
+};
 
 // ── Nombre legible de un símbolo (para mensajes de error útiles) ──
 std::string nombreSimbolo(int s) {
@@ -604,6 +623,7 @@ std::string nombreSimbolo(int s) {
         case 115: return "!=";          case 116: return "!";
         case 117: return "&&";          case 118: return "||";
         case 119: return "(";           case 120: return ")";
+        case 121: return "[";           case 122: return "]";
         case 123: return ";";           case 124: return ",";
         case 125: return "ctecaracter"; case 126: return "ctestring";
         case 128: return "%";           case 129: return "{";
@@ -648,6 +668,8 @@ std::string nombreSimbolo(int s) {
         case NT_TERM_P:      return "TERM'";
         case NT_FACT:        return "FACT";
         case NT_OPREL:       return "OPREL";
+        case NT_DIM:         return "DIM";
+        case NT_IDD_P:       return "ID'd";
         case AS_01:          return "AS_01";
         case AS_02:          return "AS_02";
         case AS_03:          return "AS_03";
@@ -678,6 +700,9 @@ std::string nombreSimbolo(int s) {
         case AS_29:          return "AS_29";
         case AS_30:          return "AS_30";
         case AS_31:          return "AS_31";
+        case AS_32:          return "AS_32";
+        case AS_33:          return "AS_33";
+        case AS_34:          return "AS_34";
         case AS_DECL_INI:    return "AS_DECL_INI";
         case AS_ID:          return "AS_ID";
         case AS_TIPO:        return "AS_TIPO";
@@ -711,6 +736,8 @@ void reiniciarEstadoSemantico(EstadoSemantico& e)
     e.indice_simbolos.clear();
     e.indice_constantes.clear();
     e.errores.clear();
+    e.tabla_dim.clear();
+    e.siguienteDirVar = BASE_VAR;
 
     // Carga inicial del catálogo de tipos del lenguaje LIA
     e.tabla_tipos.push_back({TIPO_ERROR,    "error",    0});
@@ -867,7 +894,6 @@ void regresarTemporal(EstadoSemantico& e, int n)
 }
 
 // ── Nombres y Conversiones de Tipos y Operadores ──
-
 std::string nombreOperador(int codigo)
 {
     switch (codigo) {
@@ -897,7 +923,7 @@ std::string nombreOperador(int codigo)
     }
 }
 
-// Se nombra 'nombreTipoDato' para no colisionar con 'nombreTipo(TokenType)' de mainwindow.cpp
+// mapeo de nombres para los tipos de datos
 std::string nombreTipoDato(int codigo)
 {
     switch (codigo) {
@@ -928,7 +954,6 @@ int tipoDeToken(int tipoToken)
         default:                  return TIPO_ERROR;
     }
 }
-
 // ── Cubo Semántico ──
 #define ERR TIPO_ERROR
 #define INT TIPO_INT
@@ -1092,25 +1117,29 @@ int insertarConstante(EstadoSemantico& e, const std::string& lexema, int tipo)
     return direccion;
 }
 
-int insertarSimbolo(EstadoSemantico& e, const std::string& nombre, int tipo)
+int registrarSimbolo(EstadoSemantico& e, const Simbolo& s)
 {
-    auto it = e.indice_simbolos.find(nombre);
-    if (it != e.indice_simbolos.end()) {
-        marcarErrorSemantico(e, 0, 0, "variable ya declarada: " + nombre);
+    if (e.indice_simbolos.find(s.nombre) != e.indice_simbolos.end()) {
+        marcarErrorSemantico(e, 0, 0, "variable ya declarada: " + s.nombre);
         return -1;
     }
-
-    int indice    = static_cast<int>(e.tabla_simbolos.size());
-    int direccion = BASE_VAR + indice;
-
-    Simbolo s;
-    s.nombre    = nombre;
-    s.tipo      = tipo;
-    s.direccion = direccion;
-
+    int indice = static_cast<int>(e.tabla_simbolos.size());
     e.tabla_simbolos.push_back(s);
-    e.indice_simbolos[nombre] = indice;
-    return direccion;
+    e.indice_simbolos[s.nombre] = indice;
+    return s.direccion;
+}
+
+int insertarSimbolo(EstadoSemantico& e, const std::string& nombre, int tipo)
+{
+    Simbolo s;
+    s.nombre       = nombre;
+    s.tipo         = tipo;
+    s.direccion    = e.siguienteDirVar;
+    s.apuntadorDim = -1;
+    s.tamTotal     = 1;
+    int dir = registrarSimbolo(e, s);
+    if (dir != -1) e.siguienteDirVar += 1;
+    return dir;
 }
 
 int buscarSimbolo(const EstadoSemantico& e, const std::string& nombre)
@@ -1171,9 +1200,10 @@ std::string traducirOperando(const EstadoSemantico& e, int direccion)
     }
 
     if (direccion >= BASE_VAR) {
-        int idx = direccion - BASE_VAR;
-        if (idx >= 0 && idx < static_cast<int>(e.tabla_simbolos.size()))
-            return e.tabla_simbolos[idx].nombre;
+        for (const Simbolo& s : e.tabla_simbolos) {
+            if (direccion >= s.direccion && direccion < s.direccion + s.tamTotal)
+                return s.nombre;
+        }
     }
 
     return "?(" + std::to_string(direccion) + ")";
@@ -1642,6 +1672,91 @@ void AnalizadorSintactico::accion_03()
     empujarTipo(semantica, tipoRes);
 }
 
+//----------------------------------------ACCIONES PARA VARIABLES DIMENSIONADAS------------------------------------------------
+
+// Convierte un lexema de dígitos a int sin excepciones. false si desborda.
+static bool lexemaAEntero(const std::string& lex, int& valor)
+{
+    long long r = 0;
+    if (lex.empty()) return false;
+    for (char c : lex) {
+        if (c < '0' || c > '9') return false;
+        r = r * 10 + (c - '0');
+        if (r > INT_MAX) return false;
+    }
+    valor = static_cast<int>(r);
+    return true;
+}
+
+// AS_32: después de '[' → crea el NodoDim y lo enlaza a la variable actual
+void AnalizadorSintactico::accion_32()
+{
+    if (idxPendienteActual < 0) return;          // variable duplicada: ya se reportó
+    Simbolo& v = variablesPendientes[idxPendienteActual];
+
+    int nuevo = static_cast<int>(semantica.tabla_dim.size());
+    semantica.tabla_dim.push_back({1, 1, -1});   // dim=1 provisional: evita divisiones entre 0 si la cte es inválida
+
+    if (v.apuntadorDim == -1) {
+        v.apuntadorDim = nuevo;                  // primera dimensión
+        acumuladorR = 1;
+    } else {
+        int k = v.apuntadorDim;                  // enlazar al final de la lista
+        while (semantica.tabla_dim[k].sig != -1) k = semantica.tabla_dim[k].sig;
+        semantica.tabla_dim[k].sig = nuevo;
+    }
+}
+
+// AS_33: después de cte_entera → valida (> 0) y acumula R
+void AnalizadorSintactico::accion_33()
+{
+    if (idxPendienteActual < 0) return;
+    Simbolo& v = variablesPendientes[idxPendienteActual];
+    if (v.apuntadorDim == -1) return;
+
+    int k = v.apuntadorDim;                      // último nodo = el recién creado por AS_32
+    while (semantica.tabla_dim[k].sig != -1) k = semantica.tabla_dim[k].sig;
+
+    int valor = 0;
+    if (!lexemaAEntero(ultimoConsumido.lexema, valor)) {
+        marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
+                             "Dimensión fuera de rango en '" + v.nombre + "': " + ultimoConsumido.lexema);
+        return;                                  // el nodo conserva dim = 1
+    }
+    if (valor <= 0) {
+        marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
+                             "La dimensión de '" + v.nombre + "' debe ser un entero mayor a 0, no " +
+                             std::to_string(valor));
+        return;                                  // el nodo conserva dim = 1
+    }
+    if (acumuladorR > INT_MAX / valor) {
+        marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
+                             "El arreglo '" + v.nombre + "' es demasiado grande");
+        return;
+    }
+
+    semantica.tabla_dim[k].dim = valor;
+    acumuladorR *= valor;
+}
+
+// AS_34: al cerrar DIM (antes de ',' o ':') → tamTotal y multiplicadores m_k
+void AnalizadorSintactico::accion_34()
+{
+    if (idxPendienteActual < 0) return;
+    Simbolo& v = variablesPendientes[idxPendienteActual];
+
+    if (v.apuntadorDim != -1) {
+        v.tamTotal = acumuladorR;
+        int rTemp = acumuladorR;
+        for (int k = v.apuntadorDim; k != -1; k = semantica.tabla_dim[k].sig) {
+            NodoDim& n = semantica.tabla_dim[k];
+            n.m   = rTemp / n.dim;               // n.dim >= 1 siempre
+            rTemp = n.m;
+        }
+    }
+    idxPendienteActual = -1;                     // esta variable ya quedó cerrada
+}
+
 // Despachador de acciones semánticas integradas en el flujo LL(1)
 void AnalizadorSintactico::ejecutarAccion(int accion)
 {
@@ -1650,11 +1765,32 @@ void AnalizadorSintactico::ejecutarAccion(int accion)
         case AS_DECL_INI:
             enDeclaracion = true;
             variablesPendientes.clear();
+            idxPendienteActual = -1;
+            acumuladorR = 1;
             break;
 
         case AS_ID:
             if (enDeclaracion) {
-                variablesPendientes.push_back(ultimoConsumido.lexema);
+                const std::string& nombre = ultimoConsumido.lexema;
+                bool duplicado = (buscarSimbolo(semantica, nombre) != -1);
+                for (const Simbolo& p : variablesPendientes)
+                    if (p.nombre == nombre) duplicado = true;
+
+                if (duplicado) {
+                    marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
+                                         "variable ya declarada: " + nombre);
+                    idxPendienteActual = -1;     // sus dimensiones (si las hay) se ignoran
+                } else {
+                    Simbolo s;
+                    s.nombre       = nombre;
+                    s.tipo         = TIPO_ERROR; // se asigna en AS_TIPO
+                    s.direccion    = DIR_NINGUNA;
+                    s.apuntadorDim = -1;
+                    s.tamTotal     = 1;
+                    variablesPendientes.push_back(s);
+                    idxPendienteActual = static_cast<int>(variablesPendientes.size()) - 1;
+                    acumuladorR = 1;
+                }
             } else {
                 int idx = buscarSimbolo(semantica, ultimoConsumido.lexema);
                 if (idx == -1) {
@@ -1669,15 +1805,18 @@ void AnalizadorSintactico::ejecutarAccion(int accion)
 
         case AS_TIPO: {
             int tipoVar = tipoDeToken(static_cast<int>(ultimoConsumido.tipo));
-            for (const std::string& var : variablesPendientes) {
-                if (buscarSimbolo(semantica, var) != -1) {
+            for (Simbolo& s : variablesPendientes) {
+                s.tipo      = tipoVar;
+                s.direccion = semantica.siguienteDirVar;
+                if (s.direccion + s.tamTotal > BASE_CTE) {
                     marcarErrorSemantico(semantica, ultimoConsumido.fila, ultimoConsumido.columna,
-                                         "variable ya declarada: " + var);
-                } else {
-                    insertarSimbolo(semantica, var, tipoVar);
+                                         "Memoria de variables excedida al declarar '" + s.nombre + "'");
                 }
+                semantica.siguienteDirVar += s.tamTotal;
+                registrarSimbolo(semantica, s);
             }
             variablesPendientes.clear();
+            idxPendienteActual = -1;
             enDeclaracion = false;
             break;
         }
@@ -1722,6 +1861,10 @@ void AnalizadorSintactico::ejecutarAccion(int accion)
         case AS_29: accion_29(); break;
         case AS_30: accion_30(); break;
         case AS_31: accion_31(); break;
+        //Acciones de variables dimensionadas
+        case AS_32: accion_32(); break;
+        case AS_33: accion_33(); break;
+        case AS_34: accion_34(); break;
 
         // Acciones 5 y 6: Fondo falso "("
         case AS_05:
@@ -1866,6 +2009,8 @@ void AnalizadorSintactico::analizar(const std::string& codigo)
     ultimoConsumido = {};
     enDeclaracion = false;
     variablesPendientes.clear();
+    idxPendienteActual = -1;
+    acumuladorR = 1;
 
     AnalizadorLexicoIncremental lexico(codigo);
 
@@ -1905,7 +2050,7 @@ void AnalizadorSintactico::analizar(const std::string& codigo)
         }
 
         // ── Caso 2: terminal ──
-        bool esTerminal = (tope < 201 || (tope > 231 && tope < 301) || tope > AS_ULTIMA) && (tope != SIMBOLO_EOF);
+                bool esTerminal = (tope < 201 || (tope > NT_ULTIMO && tope < 301) || tope > AS_ULTIMA) && (tope != SIMBOLO_EOF);
 
         if (esTerminal) {
             if (tope == static_cast<int>(actual.tipo)) {
@@ -1927,11 +2072,14 @@ void AnalizadorSintactico::analizar(const std::string& codigo)
                 pila.pop();
             }
 
-        } else if (tope >= 201 && tope <= 231) {
-            // ── Caso 3: no terminal → consultar tabla ──
+        } else if (tope >= 201 && tope <= NT_ULTIMO) {
             int fil = ntAFila(tope);
             int col = tokenAColumna(static_cast<int>(actual.tipo));
             int prod = (col != -1) ? TABLA[fil][col] : -1;
+
+            // Las filas 0..30 solo tienen 45 columnas: su celda 45 vale 0 por defecto, no -1
+            if (col == COL_CORCHETE_ABRE && fil < ntAFila(NT_DIM))
+                prod = -1;
 
             if (prod != -1) {
                 pila.pop();

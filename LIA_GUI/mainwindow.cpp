@@ -69,6 +69,12 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     tablaConstantes->setHorizontalHeaderLabels({"NCTE", "NOMBRE", "TIPO"});
     tablaConstantes->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
 
+    tablaDim = new QTableWidget();
+    tablaDim->setColumnCount(4);
+    tablaDim->setHorizontalHeaderLabels({"AP", "DIM", "m", "SIG"});
+    tablaDim->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+
+    layoutSimbolos->addWidget(tablaDim); 
     layoutSimbolos->addWidget(tablaSimbolos);
     layoutSimbolos->addWidget(tablaConstantes);
 
@@ -380,6 +386,8 @@ void MainWindow::onLimpiar() {
     tablaConstantes->setRowCount(0);
     tablaCuadruplos->setRowCount(0);
     tablaPilas->setRowCount(0);
+    tablaDim->setRowCount(0);
+    
     reiniciarEstadoSemantico(ultimoEstado);
 }
 
@@ -589,7 +597,8 @@ void MainWindow::onAnalizar()
         tablaSimbolos->setItem(row, 1, new QTableWidgetItem(QString::fromStdString(s.nombre)));
         tablaSimbolos->setItem(row, 2, new QTableWidgetItem(QString::fromStdString(nombreTipoDato(s.tipo))));
         tablaSimbolos->setItem(row, 3, new QTableWidgetItem(QString::number(s.direccion))); // Dirección RAM (1000, 1001...)
-        tablaSimbolos->setItem(row, 4, new QTableWidgetItem(QString::number(i + 1)));       // AP desde 1
+        tablaSimbolos->setItem(row, 4, new QTableWidgetItem(
+            s.apuntadorDim == -1 ? QString("--") : QString::number(s.apuntadorDim + 1)));  // AP: nodo en tabla_dim (base 1)
     }
 
     // --- B) TABLA DE CONSTANTES ---
@@ -602,6 +611,19 @@ void MainWindow::onAnalizar()
         tablaConstantes->setItem(row, 0, new QTableWidgetItem(QString::number(c.direccion))); // Dir CTE (10000, 10001...)
         tablaConstantes->setItem(row, 1, new QTableWidgetItem(QString::fromStdString(c.valor)));
         tablaConstantes->setItem(row, 2, new QTableWidgetItem(QString::fromStdString(nombreTipoDato(c.tipo))));
+    }
+
+    // --- B2) TABLA DE DIMENSIONES ---
+    tablaDim->setRowCount(0);
+    for (size_t i = 0; i < sintactico.semantica.tabla_dim.size(); ++i)
+    {
+        const auto &n = sintactico.semantica.tabla_dim[i];
+        int row = tablaDim->rowCount();
+        tablaDim->insertRow(row);
+        tablaDim->setItem(row, 0, new QTableWidgetItem(QString::number(i + 1)));
+        tablaDim->setItem(row, 1, new QTableWidgetItem(QString::number(n.dim)));
+        tablaDim->setItem(row, 2, new QTableWidgetItem(QString::number(n.m)));
+        tablaDim->setItem(row, 3, new QTableWidgetItem(n.sig == -1 ? QString("--") : QString::number(n.sig + 1)));
     }
 
     // --- C) TABLA DE CUÁDRUPLOS ---

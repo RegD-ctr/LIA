@@ -13,7 +13,8 @@ SOURCES += \
 
 HEADERS += \
     mainwindow.h \
-    codeeditor.h
+    codeeditor.h \
+    ../LIA/LIA.h
 
 DEFINES += LIA_GUI_MODE
 

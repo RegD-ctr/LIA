@@ -125,6 +125,9 @@ const int NT_TERM = 228;
 const int NT_TERM_P = 229; // TERM'
 const int NT_FACT = 230;
 const int NT_OPREL = 231;
+const int NT_DIM   = 232;  // DIM    -> [ cte_entera ] DIM | ε
+const int NT_IDD_P = 233;  // ID' de declaración -> , id DIM ID'd | ε  (separado de NT_ID_P, que usa input)
+const int NT_ULTIMO = 233; // último no terminal (auxiliar para el control de la pila)
 
 // ─────────────────────────────────────────────────────────────────────────────
 // ACCIONES SEMÁNTICAS (para traducción y generación de cuádruplos)
@@ -160,10 +163,13 @@ const int AS_28 = 331; // while: guarda inicio de la condición (dirección de r
 const int AS_29 = 332; // while: Gotof tras '{' (pendiente de rellenar)
 const int AS_30 = 333; // while: Goto al inicio + backpatching del Gotof tras '}'
 const int AS_31 = 334; // break: Goto al final del bloque
+const int AS_32 = 335; // dim: al leer '[' crea el NodoDim y lo enlaza
+const int AS_33 = 336; // dim: al leer cte_entera valida (>0) y acumula R
+const int AS_34 = 337; // dim: al cerrar DIM calcula tamTotal y los m_k
 
 // Última acción semántica válida (auxiliar para el control de la pila sintactica)
 //(se actualiza cada que se agregue una accion semantica nueva)
-const int AS_ULTIMA = 334;
+const int AS_ULTIMA = 337;
 
 // Auxiliares de tabla de símbolos
 const int AS_DECL_INI = 321;
@@ -236,6 +242,9 @@ const int NUM_UNARIOS = 2;
 // Número de tipos de datos (TIPO_ERROR .. TIPO_BOOL)
 const int NUM_TIPOS = 7;
 
+//columna extra de la tabla predictiva
+const int COL_CORCHETE_ABRE = 45; // columna de '[' en TABLA
+
 // ─────────────────────────────────────────────────────────────────────────────
 // ESTRUCTURAS DEL ANALIZADOR SEMÁNTICO
 // ─────────────────────────────────────────────────────────────────────────────
@@ -256,12 +265,21 @@ struct Operando
     int clase;     // CLASE_VARIABLE, CLASE_CONSTANTE o CLASE_TEMPORAL
 };
 
-// Variable declarada en la tabla de símbolos
+// Nodo de la tabla global de dimensiones (lista enlazada por índices, base 0)
+struct NodoDim
+{
+    int dim; // Tamaño N de la dimensión
+    int m;   // Multiplicador m_k
+    int sig; // Índice del siguiente nodo en tabla_dim (-1 si es el último)
+};
+
 struct Simbolo
 {
     std::string nombre;
-    int tipo;
-    int direccion; // Índice asignado en tabla_simbolos
+    int tipo = 0;
+    int direccion = -1;     // Dirección base en memoria virtual (BASE_VAR + ...)
+    int apuntadorDim = -1;  // -1 = simple; si no, índice del primer nodo en tabla_dim
+    int tamTotal = 1;       // Elementos que ocupa: 1 si es simple, R si es arreglo
 };
 
 // Constante registrada en la tabla de constantes
@@ -307,6 +325,8 @@ struct EstadoSemantico
     std::vector<Simbolo> tabla_simbolos; // Variables declaradas
     std::unordered_map<std::string, int> indice_simbolos;
     std::unordered_map<std::string, int> indice_constantes;
+    std::vector<NodoDim> tabla_dim;
+    int siguienteDirVar;   // próxima dirección libre de variables (inicia en BASE_VAR)
 
     // ── Errores ──
     std::vector<ErrorSemantico> errores;
@@ -359,7 +379,9 @@ struct AnalizadorSintactico
     // Estado interno para declaraciones y acciones semánticas
     token ultimoConsumido;
     bool enDeclaracion;
-    std::vector<std::string> variablesPendientes;
+    std::vector<Simbolo> variablesPendientes;   
+    int idxPendienteActual;                     // variable en construcción (-1 = ninguna)
+    int acumuladorR;                            // R = producto de las dimensiones leídas
 
     // Funciones auxiliares para acciones semánticas
     void ejecutarAccion(int accion);
@@ -382,6 +404,11 @@ struct AnalizadorSintactico
     void accion_29();
     void accion_30();
     void accion_31();
+
+    // Acciones de variables dimensionadas
+    void accion_32();
+    void accion_33();
+    void accion_34();
 
     void analizar(const std::string &codigo);
 };
@@ -431,6 +458,7 @@ int AccionSemanticaUnica(int tipo, int operador);
 // Tablas de Símbolos y Constantes
 int insertarConstante(EstadoSemantico &e, const std::string &lexema, int tipo);
 int insertarSimbolo(EstadoSemantico &e, const std::string &nombre, int tipo);
+int registrarSimbolo(EstadoSemantico &e, const Simbolo &s);
 int buscarSimbolo(const EstadoSemantico &e, const std::string &nombre);
 
 // Generación y Relleno de Cuádruplos 

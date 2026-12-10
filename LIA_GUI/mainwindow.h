@@ -50,6 +50,9 @@ private:
     // Pestaña 4: Pilas del Analizador Semántico
     QTableWidget *tablaPilas;
 
+    //Pestaña 5: tabla de dimensiones
+    QTableWidget *tablaDim;
+
     // Botones de la interfaz
     QPushButton *btnAbrir;
     QPushButton *btnGuardar;

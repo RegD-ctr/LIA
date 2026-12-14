@@ -21,9 +21,6 @@
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     setWindowTitle("-- LIA - Entorno de Compilación y Traducción --");
     setMinimumSize(1024, 700);
-    
-    // 1. Agrandar la ventana a pantalla completa al iniciar
-    showMaximized();
 
     // Widget central
     QWidget *central = new QWidget(this);
@@ -179,7 +176,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
 
     reiniciarEstadoSemantico(ultimoEstado);
     connect(chkModoNumerico, &QCheckBox::toggled, this, &MainWindow::actualizarTablaCuadruplos);
-        }
+    connect(editorCodigo, &QPlainTextEdit::textChanged, this, [this]() { rutaUltimoLIAC.clear(); }); // AGREGAR
+    showMaximized();                                                                                 // MOVER AQUÍ
+}
 
 void MainWindow::configurarMenusYBarra() {
     // --- Acciones con atajos de teclado ---
@@ -220,6 +219,8 @@ void MainWindow::configurarMenusYBarra() {
     menuCompilar->addAction(actEjecutar);
 
     QMenu *menuVer = menuBar()->addMenu("&Ver");
+    actTema = new QAction("Tema Claro", this);                               
+    connect(actTema, &QAction::triggered, this, &MainWindow::onCambiarTema); 
     menuVer->addAction(actTema);
 }
 
@@ -559,6 +560,7 @@ QString nombreTipo(TokenType tipo)
 
 void MainWindow::onAnalizar()
 {
+    qDebug() << "Entre a onAnalizar()";
     std::string codigo = editorCodigo->toPlainText().toStdString();
 
     if (codigo.empty())
@@ -574,7 +576,6 @@ void MainWindow::onAnalizar()
 
     // 1. Análisis Léxico
     std::vector<token> tokens = AnalizarLexico(codigo);
-
     QString textoTokens = "";
     QString textoErrores = "";
 
